@@ -1,0 +1,32 @@
+{
+  "app": "Skull Store",
+  "revision": "15333630570",
+  "builtAt": "2026-12-19T18:33:37.649Z",
+  "assets": {
+    "css": [
+      "assets/css/store.a22d6e21.css",
+      "assets/css/payment.63b563e7.css",
+      "assets/css/auth.00b6dcb9.css",
+      "assets/css/landing.e74226ca.css"
+    ],
+    "js": [
+      "assets/js/store.fd354be2.js",
+      "assets/js/payment.daa7ebc1.js",
+      "assets/js/auth.e0cc45a1.js",
+      "assets/js/landing.66e04911.js"
+    ],
+    "pages": [
+      "assets/pages/auth.html",
+      "assets/pages/landing.html",
+      "assets/pages/manual.html"
+    ],
+    "manifest": "assets/manifest.json",
+    "serviceWorker": "sw.js",
+    "images": 16,
+    "gallerySources": 201,
+    "paymentIsolated": true,
+    "envelopeCryptoV1": true,
+    "consoleSilenced": true,
+    "gvizFastProjection": true
+  }
+}
