@@ -1,0 +1,10 @@
+{
+  "name": "Skull Store",
+  "short_name": "Skull Store",
+  "start_url": "../index.html",
+  "scope": "../",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0c0f15",
+  "theme_color": "#0c0f15"
+}
