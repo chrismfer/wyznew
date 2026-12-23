@@ -4198,18 +4198,7 @@ function criarProductCard(produto, index = 0) {
     if (isVIP && precoFinalProduto(produto,true) < precoFinalProduto(produto,false) && !isGratuito) {
         promocaoBadge = `<div class="vip-discount-badge"><div class="vip-discount-badge-content"><span class="vip-discount-text">DESCONTO ELITE</span></div></div>`;
     } else if (isPromocao) {
-        const valorAvulsoNum = precoEmReais(produto.valorAvulso);
-        const valorPromocaoNum = precoEmReais(produto.valorPromocao);
-        let porcentagemDesconto = 0;
-
-        if (valorAvulsoNum > 0 && valorPromocaoNum > 0) {
-            porcentagemDesconto = calcularPorcentagemDesconto(valorAvulsoNum, valorPromocaoNum);
-        }
-        if (porcentagemDesconto > 0) {
-            promocaoBadge = `<div class="promocao-badge"><div class="promocao-badge-content"><span class="promocao-text">PROMOÇÃO</span><span class="promocao-percent">-${porcentagemDesconto}%</span></div></div>`;
-        } else {
-            promocaoBadge = `<div class="promocao-badge"><div class="promocao-badge-content"><span class="promocao-text">PROMOÇÃO</span></div></div>`;
-        }
+        promocaoBadge = `<div class="promocao-badge"><div class="promocao-badge-content"><span class="promocao-text">PROMOÇÃO</span></div></div>`;
     }
 
     let botoesHTML = '';
@@ -4299,12 +4288,6 @@ function getPrecoDisplay(produto, isGratuito = false) {
         htmlPreco = `<span class="product-price">${formatarMoeda(valorAvulso)}</span>`;
     }
     return htmlPreco;
-}
-
-function calcularPorcentagemDesconto(valorOriginal, valorPromocional) {
-    if (!valorOriginal || !valorPromocional || valorOriginal <= 0) return 0;
-    const desconto = ((valorOriginal - valorPromocional) / valorOriginal) * 100;
-    return Math.round(desconto);
 }
 
 // =================================================================================

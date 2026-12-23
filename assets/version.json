@@ -1,16 +1,16 @@
 {
   "app": "Skull Store",
-  "revision": "1798056494861",
-  "builtAt": "2026-12-23T20:08:14.889Z",
+  "revision": "1798057518854",
+  "builtAt": "2026-12-23T20:25:18.885Z",
   "assets": {
     "css": [
-      "assets/css/store.65073f3f.css",
+      "assets/css/store.305f08d2.css",
       "assets/css/payment.a48f899a.css",
       "assets/css/auth.45b45cdd.css",
       "assets/css/landing.6876862f.css"
     ],
     "js": [
-      "assets/js/store.7ad44da3.js",
+      "assets/js/store.74cad847.js",
       "assets/js/payment.a6126c8c.js",
       "assets/js/auth.682a1756.js",
       "assets/js/landing.ed12b47e.js"
