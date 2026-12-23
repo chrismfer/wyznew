@@ -28,12 +28,16 @@
     <script>
         // Aceitar a escolha mesmo antes de baixar o script principal.
         document.addEventListener('click', function anteciparFiltro(evento) {
-            const botao = evento.target.closest('.usos-opcoes button[data-filter-key]');
+            const botao = evento.target.closest('.filters-pills-container button[data-filter-key]');
             if (!botao) return;
-            const grupo = botao.parentElement;
-            if (!grupo.hasAttribute('aria-busy')) return;
+            const grupo = document.querySelector('.usos-opcoes[aria-busy]');
+            if (!grupo || !document.querySelector('#product-grid .product-grid-loader')) return;
             evento.stopPropagation();
-            const marcar = !botao.classList.contains('active');
+            const marcar = botao.dataset.filterKey !== 'todos' && !botao.classList.contains('active');
+            document.querySelector('[data-filter-key="todos"]').hidden = !marcar;
+            document.getElementById('total-catalogo').textContent = marcar
+                ? 'Carregando ' + (botao.querySelector('small') || botao).textContent.trim() + '…'
+                : 'Carregando…';
             for (const item of grupo.querySelectorAll('button')) {
                 const ativo = marcar && item === botao;
                 item.classList.toggle('active', ativo);
@@ -59,7 +63,7 @@
     <script>
         (function () {
             try {
-                if (new URLSearchParams(location.search).has('entrar')) return;
+                if (location.protocol === 'file:' || new URLSearchParams(location.search).has('entrar')) return;
                 if (typeof fetch !== 'function' || typeof DecompressionStream !== 'function' || navigator.onLine === false) return;
                 var defaultMirrorId = '1jZOwzSx2Q3uHc4VpfBxOvLoM5eW6FAt01VNcnUpcZQA';
                 var savedMirrorId = '';
@@ -83,9 +87,9 @@
             } catch (e) {}
         })();
     </script>
-    <link rel="stylesheet" href="./assets/css/store.3ce05a73.css">
+    <link rel="stylesheet" href="./assets/css/store.c14ee53b.css">
     <link rel="stylesheet" href="./assets/css/payment.a48f899a.css">
-    <script src="./assets/js/store.3cbe602a.js" defer></script>
+    <script src="./assets/js/store.dd5d3511.js" defer></script>
     <script src="./assets/js/payment.0dd5af58.js" defer></script>
     
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&family=Orbitron:wght@400;500;600;700;800;900&family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.onload=null;this.media='all'">
@@ -99,7 +103,11 @@
         }
         body.auth-pendente { overflow: hidden; }
         body.auth-pendente > :not(dialog) { visibility: hidden !important; }
-        #acesso-loja { position: fixed; inset: 0; margin: 0; padding: 0; border: 0; width: 100%; height: 100%; max-width: none; max-height: none; background: #0c0f15; }
+        #acesso-loja { position: fixed; inset: 0; margin: 0; padding: 0; border: 0; width: 100%; height: 100%; max-width: none; max-height: none; background: transparent; }
+        #acesso-loja::backdrop { background: transparent; }
+        body:has(#acesso-loja[open]) { overflow: hidden; }
+        #acesso-loja:not(.pronto) iframe { opacity: 0; }
+        #acesso-loja.pronto iframe { animation: tabFadeIn var(--ui-motion-duration) var(--ui-motion-easing); }
         #acesso-loja iframe { display: block; border: 0; width: 100%; height: 100%; }
         .guest-nav {
             justify-content: center !important;
@@ -128,7 +136,7 @@
             display: block;
         }
     </style>
-<meta name="skull-revision" content="20112413886"><meta name="skull-built-at" content="2026-12-22T23:11:24.774Z"></head>
+<meta name="skull-revision" content="1798007942034"><meta name="skull-built-at" content="2026-12-23T06:39:02.130Z"></head>
 <body class="ui-loading">
     <script>
         (function() {
@@ -208,7 +216,7 @@
                     <a href="https://www.tiktok.com/@cskull_softwares?_t=ZM-8ubo8hZVepq&_r=1" aria-label="TikTok" target="_blank" rel="noopener" class="social-icon"><i class="fab fa-tiktok"></i></a>
                     <a href="https://www.instagram.com/cskull_softwares/" aria-label="Instagram" target="_blank" rel="noopener" class="social-icon"><i class="fab fa-instagram"></i></a>
                 </div>
-                <p class="copyright">© 2025 Chris Skull Dev.</p>
+                <p class="copyright">© 2027 Chris Skull Dev.</p>
             </div>
         </div>
     </div>
@@ -338,14 +346,19 @@
     </div>
 
     
-    <div id="image-viewer-modal" class="image-viewer-modal">
+    <div id="image-viewer-modal" class="image-viewer-modal" role="dialog" aria-modal="true" aria-label="Galeria de imagens">
         <div class="image-viewer-content">
-            <span class="close-image-viewer">×</span>
-            <div class="image-counter" id="image-counter">1 / 1</div>
+            <button type="button" class="close-image-viewer" aria-label="Fechar galeria">×</button>
+            <div class="zoom-foto" role="group" aria-label="Zoom da imagem">
+                <button type="button" aria-label="Reduzir imagem" data-zoom="-1" aria-keyshortcuts="-" disabled>−</button>
+                <button type="button" aria-label="Restaurar tamanho" data-zoom="0" aria-keyshortcuts="0" title="Restaurar tamanho (0)">100%</button>
+                <button type="button" aria-label="Ampliar imagem" data-zoom="1" aria-keyshortcuts="+">+</button>
+            </div>
+            <div class="image-counter" id="image-counter" aria-live="polite" aria-atomic="true">1 / 1</div>
             <div class="image-viewer-container">
-                <div class="image-navigation prev-image"><i class="fas fa-chevron-left"></i></div>
+                <button type="button" aria-label="Imagem anterior" class="image-navigation prev-image"><i class="fas fa-chevron-left"></i></button>
                 <div class="main-image-viewer"><img src="" alt="Imagem ampliada" id="viewer-main-image"></div>
-                <div class="image-navigation next-image"><i class="fas fa-chevron-right"></i></div>
+                <button type="button" aria-label="Próxima imagem" class="image-navigation next-image"><i class="fas fa-chevron-right"></i></button>
             </div>
             <div class="image-thumbnails-container" id="image-thumbnails">
                 <div class="thumbnails-center-wrapper"></div>
@@ -436,7 +449,7 @@
             <a href="https://www.tiktok.com/@cskull_softwares?_t=ZM-8ubo8hZVepq&_r=1" aria-label="TikTok" target="_blank" rel="noopener" class="social-icon"><i class="fab fa-tiktok"></i></a>
             <a href="https://www.instagram.com/cskull_softwares/" aria-label="Instagram" target="_blank" rel="noopener" class="social-icon"><i class="fab fa-instagram"></i></a>
         </div>
-        <p class="copyright">© 2025 Chris Skull Dev. Todos os direitos reservados.</p>
+        <p class="copyright">© 2027 Chris Skull Dev. Todos os direitos reservados.</p>
     </footer>
 
 </body>
