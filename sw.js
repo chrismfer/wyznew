@@ -3,7 +3,7 @@
 // Skull Legion Service Worker — Cache de imagens do Drive com renovação sob demanda + 0ms em bundles com hash
 // Bypass absoluto (100% intocado) em Google Apps Script, GViz, Mercado Pago e localhost.
 
-const CACHE_NAME = 'skull-store-1798057518854';
+const CACHE_NAME = 'skull-store-1798057590276';
 const IMAGE_PREFIX = 'skull-store-images-';
 const CACHE_IMAGES = IMAGE_PREFIX + 'persistent-v1';
 const DAY = 86400000;
