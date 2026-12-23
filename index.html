@@ -87,10 +87,10 @@
             } catch (e) {}
         })();
     </script>
-    <link rel="stylesheet" href="./assets/css/store.28a9fe3e.css">
+    <link rel="stylesheet" href="./assets/css/store.7a7f5c2a.css">
     <link rel="stylesheet" href="./assets/css/payment.a48f899a.css">
-    <script src="./assets/js/store.27525533.js" defer></script>
-    <script src="./assets/js/payment.0dd5af58.js" defer></script>
+    <script src="./assets/js/store.13feff2f.js" defer></script>
+    <script src="./assets/js/payment.8b714e2c.js" defer></script>
     
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&family=Orbitron:wght@400;500;600;700;800;900&family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.onload=null;this.media='all'">
     <link rel="stylesheet" media="print" onload="this.onload=null;this.media='all'" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
@@ -136,7 +136,7 @@
             display: block;
         }
     </style>
-<meta name="skull-revision" content="1798010054690"><meta name="skull-built-at" content="2026-12-23T07:14:14.718Z"></head>
+<meta name="skull-revision" content="1798053742083"><meta name="skull-built-at" content="2026-12-23T19:22:22.121Z"></head>
 <body class="ui-loading">
     <script>
         (function() {
@@ -296,16 +296,13 @@
             </div>
 
             <div class="tab-content" id="carrinho">
-                <div id="cart-items"><div class="empty-cart">Seu carrinho está vazio</div></div>
-                <div class="cart-summary" id="cart-summary" style="display: none;">
-                    <div class="cart-total">
-                        <span>Total:</span>
-                        <span id="cart-total">R$ 0,00</span>
+                <ol class="ml-checkout-steps" aria-label="Etapas da compra"><li class="is-current"><span>1</span>Carrinho</li><li><span>2</span>Pagamento</li><li><span>3</span>Conclusão</li></ol>
+                <div class="ml-checkout-grid">
+                    <div class="ml-main">
+                        <section id="cart-items"></section>
+                        <section id="cart-coupon" class="ml-card"></section>
                     </div>
-                    <button id="checkout-btn" onclick="checkout()" class="cta-button primary-btn">
-                        <span><i class="fas fa-shopping-cart"></i> Finalizar Compra</span>
-                        <div class="spinner"></div>
-                    </button>
+                    <div id="cart-summary"></div>
                 </div>
             </div>
            <div class="tab-content" id="pedidos">
@@ -356,11 +353,11 @@
             </div>
             <div class="image-counter" id="image-counter" aria-live="polite" aria-atomic="true">1 / 1</div>
             <div class="image-viewer-container">
-                <button type="button" aria-label="Imagem anterior" class="image-navigation prev-image"><i class="fas fa-chevron-left"></i></button>
-                <div class="main-image-viewer"><img src="" alt="Imagem ampliada" id="viewer-main-image"></div>
-                <button type="button" aria-label="Próxima imagem" class="image-navigation next-image"><i class="fas fa-chevron-right"></i></button>
+                <button type="button" aria-label="Imagem anterior" class="image-navigation prev-image"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+                <div class="main-image-viewer"><img draggable="false" referrerpolicy="no-referrer" decoding="async" alt="Imagem ampliada" id="viewer-main-image"></div>
+                <button type="button" aria-label="Próxima imagem" class="image-navigation next-image"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
             </div>
-            <div class="image-thumbnails-container" id="image-thumbnails">
+            <div class="image-thumbnails-container" role="group" aria-label="Miniaturas da galeria" id="image-thumbnails">
                 <div class="thumbnails-center-wrapper"></div>
             </div>
         </div>

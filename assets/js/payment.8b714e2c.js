@@ -141,6 +141,13 @@ function atualizarCarrinho() {
     const cartSummary = document.getElementById('cart-summary');
     
     if (!cartItems || !cartSummary) return;
+    document.getElementById('carrinho').classList.toggle('com-itens',cart.length>0);
+    if(!cart.length){
+        esquecerCupom();
+        const bloco=document.getElementById('cart-coupon');
+        clearTimeout(bloco.expirarOfertas);
+        bloco.replaceChildren();
+    }
 
     const obsoleteElements = document.querySelectorAll('.cart-item-badge, .item-number, .cart-header-professional');
     obsoleteElements.forEach(el => el.remove());
@@ -165,7 +172,8 @@ function atualizarCarrinho() {
     if (!cartItemsContainer) {
         cartItemsContainer = document.createElement('div');
         cartItemsContainer.className = 'cart-items-container';
-        cartItems.replaceChildren(cartItemsContainer);
+        cartItems.innerHTML='<header><h2><i class="fas fa-shopping-bag"></i>Produtos selecionados</h2><span id="cart-count-label"></span></header>';
+        cartItems.append(cartItemsContainer);
     }
     // Preservar a imagem decodificada e a revisão local de cada produto.
     const codigos = new Set(cart.map(item=>String(item.code)));
@@ -188,55 +196,185 @@ function atualizarCarrinho() {
         cartItem.className = 'cart-item-professional';
         cartItem.dataset.code = item.code;
         cartItem.innerHTML = `
-            <div class="cart-item-image-container"><img decoding="async" src="${_escapeAttr(getOptimizedCoverUrl(item.imagem || CAPA_INDISPONIVEL))}" data-original="${_escapeAttr(item.imagem || CAPA_INDISPONIVEL)}" alt="${_escapeAttr(item.nome)}" class="cart-item-img-professional" onerror="handleImageFallback(this,this.dataset.original)"></div>
+            <div class="cart-item-image-container"><img decoding="async" referrerpolicy="no-referrer" src="${_escapeAttr(getOptimizedCoverUrl(item.imagem || CAPA_INDISPONIVEL))}" data-original="${_escapeAttr(item.imagem || CAPA_INDISPONIVEL)}" alt="${_escapeAttr(item.nome)}" class="cart-item-img-professional" onerror="handleImageFallback(this,this.dataset.original)"></div>
             <div class="cart-item-details">
                 <div class="cart-item-info-professional">
-                    <h4 class="cart-item-title-professional">${item.nome}</h4>
+                    <h4 class="cart-item-title-professional">${_escapeAttr(item.nome)}</h4><small></small><del></del>
                     <span class="cart-item-price-professional">${formatarMoeda(item.preco)}</span>
                 </div>
-                <div class="cart-item-actions-professional"><button class="remove-item-professional" onclick="removerDoCarrinho('${item.code}')" title="Remover item"><i class="fas fa-times"></i></button></div>
+                <div class="cart-item-actions-professional"><button class="remove-item-professional" aria-label="Remover ${_escapeAttr(item.nome)}" title="Remover item"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg></button></div>
             </div>`;
+        cartItem.querySelector('button').onclick=()=>removerDoCarrinho(item.code);
         cartItemsContainer.insertBefore(cartItem,cursor);
     });
 
     cartItems.querySelector('.cart-injected-footer')?.remove();
-    _appendMobileMenuFooter(cartItems);
     atualizarResumoCarrinho();
 }
 
-function atualizarResumoCarrinho() {
-    const cartSummary = document.getElementById('cart-summary');
-    if (!cartSummary) return;
-
-    const total = cart.reduce((total, item) => total + item.preco, 0);
-    const originalTotal = cart.reduce((total, item) => {
-        const produtoOriginal = produtos.find(p => p.code === item.code);
-        const precoOriginal = precoEmReais(produtoOriginal?.valorAvulso) || item.preco;
-        return total + precoOriginal;
-    }, 0);
-    const savings = originalTotal - total;
-
-    cartSummary.innerHTML = '';
-    cartSummary.className = '';
-
-    const fixedSummary = document.createElement('div');
-    fixedSummary.className = 'cart-summary-fixed';
-
-    fixedSummary.innerHTML = `
-        <div class="persuasion-bar">
-            ${savings > 0 ? `<span id="savings-indicator"><i class="fas fa-tags"></i> Você economiza: <strong>${formatarMoeda(savings)}</strong></span>` : ''}
-        </div>
-        <div class="summary-content">
-            <button id="checkout-btn" onclick="checkout()" class="checkout-btn-fixed">
-                <div class="btn-content"><i class="fab fa-pix"></i><span>Finalizar ${formatarMoeda(total)}</span></div>
-                <div class="spinner"></div>
-            </button>
-        </div>
-        <div class="reassurance-bar"><i class="fas fa-shield-alt"></i><span>Pagamento Seguro e Acesso Imediato</span></div>`;
-
-    cartSummary.appendChild(fixedSummary);
+let cupomAtivo=null, validacaoCupom=0, vencimentoCupom;
+function chaveCupom() {
+    return JSON.stringify([currentUser,SkullSession.generation(),isVIP,cestaPix(cart)]);
 }
-
+function esquecerCupom() {
+    clearTimeout(vencimentoCupom);
+    validacaoCupom++;
+    cupomAtivo=null;
+}
+function acompanharCupom() {
+    if(!cupomAtivo)return;
+    const restante=cupomAtivo.ate-Date.now();
+    if(restante>0){
+        vencimentoCupom=setTimeout(acompanharCupom,Math.min(restante,2147483647));
+        return;
+    }
+    esquecerCupom();
+    atualizarResumoCarrinho('O cupom expirou. Confira o novo total.');
+}
+async function aplicarCupom(event) {
+    event.preventDefault();
+    const form=event.currentTarget;
+    if(cupomAtivo){esquecerCupom();atualizarResumoCarrinho();return;}
+    const campo=form.querySelector('input'), botao=form.querySelector('button');
+    const codigo=campo.value.trim().toUpperCase();
+    if(!codigo||botao.disabled)return;
+    const versao=++validacaoCupom, cesta=chaveCupom(), inicio=Date.now();
+    const msg=document.querySelector('#cupom-aviso');
+    const pagar=document.getElementById('checkout-btn');
+    pagar.disabled=botao.disabled=campo.disabled=true;
+    botao.textContent='Validando…';
+    msg.textContent='Validando cupom…';
+    const vigente=()=>versao===validacaoCupom && form.isConnected && cesta===chaveCupom();
+    try {
+        const params=new URLSearchParams({action:'validarCupom',email:currentUser,cupom:codigo,
+            itens:JSON.stringify(cart.map(({code,preco})=>({code,preco})))});
+        const r=await consultarComLimite(scriptURL+'?'+params,20000);
+        if(!vigente())return;
+        if(!r.sucesso){
+            msg.textContent=r.mensagem||'Não foi possível aplicar o cupom.';
+            if(r.atualizarCatalogo)sincronizarComServidor();
+            return;
+        }
+        const valores=new Map(r.itens.map(i=>[String(i.code),i.preco]));
+        if(r.codigo!==codigo||!Number.isFinite(r.validadeMs)||!Number.isFinite(r.total)||!(r.desconto>0)||
+            cart.some(i=>!(valores.get(String(i.code))>0)||valores.get(String(i.code))>i.preco)||
+            cart.reduce((s,i)=>s+Math.round(valores.get(String(i.code))*100),0)!==Math.round(r.total*100)||
+            Math.round((r.total+r.desconto)*100)!==Math.round(calcularTotal()*100))throw Error();
+        cupomAtivo={...r,cesta,valores,ate:inicio+r.validadeMs};
+        atualizarResumoCarrinho();
+        acompanharCupom();
+    } catch(_){
+        if(vigente())msg.textContent='Não foi possível validar agora. Tente novamente.';
+    } finally {
+        if(form.isConnected){
+            pagar.disabled=botao.disabled=campo.disabled=false;
+            botao.textContent='Aplicar';
+        }
+    }
+}
+function atualizarResumoCarrinho(aviso='') {
+    const resumo=document.getElementById('cart-summary');
+    if(!resumo||!cart.length)return;
+    if(cupomAtivo&&cupomAtivo.cesta!==chaveCupom()){
+        esquecerCupom();
+        aviso='Carrinho alterado. Aplique o cupom novamente.';
+    }
+    const c=cupomAtivo;
+    const subtotal=calcularTotal(), total=c?c.total:subtotal;
+    let original=0;
+    for(const i of cart){
+        const produto=produtos.find(p=>p.code===i.code);
+        original+=Math.max(i.preco,precoEmReais(produto?.valorAvulso)||0);
+        const linha=document.querySelector('#cart-items [data-code="'+CSS.escape(String(i.code))+'"]');
+        if(!linha)continue;
+        const preco=c?c.valores.get(String(i.code)):i.preco;
+        linha.classList.toggle('em-promocao',Boolean(c||precoEmReais(produto?.valorPromocao)>0));
+        linha.querySelector('.cart-item-price-professional').textContent=formatarMoeda(preco);
+        linha.querySelector('del').textContent=c?formatarMoeda(i.preco):'';
+        linha.querySelector('small').textContent=c?'Cupom '+c.codigo+' · − '+formatarMoeda(i.preco-preco):precoEmReais(produto?.valorPromocao)>0?'Promoção':'';
+    }
+    const quantidade=cart.length+(cart.length===1?' item':' itens');
+    document.querySelector('#cart-count-label').textContent=quantidade;
+    const codigo=_escapeAttr(c?.codigo);
+    const bloco=document.getElementById('cart-coupon');
+    // Preservar digitação, foco e validação em curso se o catálogo só mudou visualmente.
+    const ofertas=(window.ofertasCupons || []).filter(o=>o.ate>Date.now());
+    const estado=JSON.stringify([chaveCupom(),original,codigo,c?.percentual,ofertas]);
+    if(bloco.estadoCupom===estado && bloco.querySelector('form') && resumo.querySelector('#checkout-btn')){
+        if(aviso)bloco.querySelector('p').textContent=aviso;
+        return;
+    }
+    clearTimeout(bloco.expirarOfertas);
+    bloco.estadoCupom=estado;
+    bloco.innerHTML=`
+        <header><h2><i class="fas fa-shield-alt"></i>Cupom de desconto</h2>${c?'<b>✓ Aplicado</b>':''}</header>
+        <form class="ml-coupon ${c?'ml-coupon-applied':'ml-coupon-form'}">
+            ${c?'<div><strong>'+codigo+'</strong><small>Economia de '+formatarMoeda(c.desconto)+' ('+c.percentual+'%) aplicada</small></div>':'<input id="codigo-cupom" aria-label="Código do cupom" maxlength="64" required autocomplete="off" placeholder="Insira seu código" aria-describedby="cupom-aviso">'}
+            <button type="submit">${c?'Remover':'Aplicar'}</button>
+        </form><p id="cupom-aviso" role="status"></p>`;
+    bloco.querySelector('form').addEventListener('submit',aplicarCupom);
+    const entrada=bloco.querySelector('input');
+    if(entrada){
+        const aplicar=bloco.querySelector('button');
+        aplicar.disabled=true;
+        if(ofertas.length){
+            const lista=document.createElement('div');
+            lista.className='cupons-disponiveis';
+            for(const oferta of ofertas){
+                const usar=document.createElement('button');
+                usar.type='button';
+                usar.disabled=cart.length<oferta.minimo;
+                const condicao=oferta.minimo>1?' · a partir de '+oferta.minimo+' produtos':'';
+                usar.textContent=oferta.codigo+' · '+oferta.percentual.toLocaleString('pt-BR')+'% de desconto'+condicao;
+                usar.addEventListener('click',()=>{
+                    if(entrada.disabled)return;
+                    if(Date.now()>=oferta.ate){usar.remove();return;}
+                    entrada.value=oferta.codigo;
+                    entrada.dispatchEvent(new Event('input'));
+                    entrada.form.requestSubmit();
+                });
+                usar.ate=oferta.ate;
+                lista.append(usar);
+            }
+            bloco.append(lista);
+            const expirar=()=>{
+                let proxima=Infinity;
+                const agora=Date.now();
+                for(const botao of [...lista.children]){
+                    if(botao.ate<=agora)botao.remove();
+                    else proxima=Math.min(proxima,botao.ate);
+                }
+                if(!lista.children.length)lista.remove();
+                else bloco.expirarOfertas=setTimeout(expirar,Math.min(proxima-agora,2147483647));
+            };
+            expirar();
+        }
+        entrada.addEventListener('focus',()=>entrada.select());
+        entrada.addEventListener('input',()=>{
+            const pos=entrada.selectionStart;
+            entrada.value=entrada.value.toUpperCase();
+            entrada.setSelectionRange(pos,pos);
+            aplicar.disabled=!entrada.value.trim();
+            bloco.querySelector('p').textContent='';
+        });
+    }
+    bloco.querySelector('p').textContent=aviso;
+    resumo.innerHTML=`
+      <aside class="ml-card cart-summary-fixed">
+        <header><h2><i class="fas fa-receipt"></i>Resumo da compra</h2></header>
+        <div class="ml-resumo">
+          <div>Produtos (${cart.length})<strong>${formatarMoeda(original)}</strong></div>
+          ${original-subtotal>.004?'<div>Descontos nos produtos<b>− '+formatarMoeda(original-subtotal)+'</b></div>':''}
+          ${c?'<div class="cupom-total">Cupom '+codigo+'<strong>− '+formatarMoeda(c.desconto)+'</strong></div>':''}
+          <div class="ml-total">Total<strong>${formatarMoeda(total)}</strong></div>
+          ${original-total>.004?'<div id="savings-indicator">Você economiza '+formatarMoeda(original-total)+'</div>':''}
+          <p><i class="fas fa-bolt"></i>Acesso após a confirmação do Pix</p>
+          <p><i class="fas fa-layer-group"></i>Disponível em Meus Produtos</p>
+          <button id="checkout-btn" class="checkout-btn-fixed"><span class="btn-content"><i class="fab fa-pix"></i> Pagar com Pix · ${formatarMoeda(total)}</span></button>
+        </div>
+      </aside>`;
+    resumo.querySelector('button').addEventListener('click',checkout);
+}
 function atualizarBotoesAddCarrinho(code) {
     document.querySelectorAll(`.add-to-cart[data-id="${code}"]`).forEach(botao => {
         const inCart = cart.some(item => item.code === code);
@@ -310,7 +448,12 @@ window.addEventListener('online', () => retomarPix?.());
 
 async function checkout() {
     if (!cart.length) return mostrarNotificacao('Seu carrinho está vazio', 'erro');
-    return abrirPix(cart.map(({code,nome,preco}) => ({code,nome,preco})), calcularTotal());
+    const c=cupomAtivo;
+    if(c&&(c.cesta!==chaveCupom()||c.ate<=Date.now())){
+        esquecerCupom();
+        return atualizarResumoCarrinho('Cupom desatualizado. Confira o valor antes de pagar.');
+    }
+    return abrirPix(cart.map(({code,nome,preco})=>({code,nome,preco:c?c.valores.get(String(code)):preco})),c?c.total:calcularTotal(),c?.codigo);
 }
 
 function nomeOferta(p) {
@@ -332,15 +475,15 @@ function cestaPix(itens) {
         .sort(([a],[b])=>a.localeCompare(b)));
 }
 
-async function identificarAbertura(estado, itens, total) {
+async function identificarAbertura(estado, itens, total, cupom='') {
     const grupo = await estado.grupo;
     if (!grupo || !await estado.chave) return '';
-    const dados = JSON.stringify([grupo,currentCatalogHash,isVIP,Math.round(total*100),cestaPix(itens)]);
+    const dados = JSON.stringify([grupo,currentCatalogHash,isVIP,Math.round(total*100),cestaPix(itens),cupom]);
     const hash = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(dados));
     return Array.from(new Uint8Array(hash), b=>b.toString(16).padStart(2,'0')).join('');
 }
 
-async function abrirPixEntreAbas(itens, total, vigente, solicitar) {
+async function abrirPixEntreAbas(itens, total, vigente, solicitar, cupom='') {
     const estado = canalPedidos;
     if (!estado || !navigator.locks?.request || !canalVigente(estado)) return solicitar();
     const base = currentCatalogHash, vip = isVIP;
@@ -351,7 +494,7 @@ async function abrirPixEntreAbas(itens, total, vigente, solicitar) {
     const local = () => leitura ??= solicitar();
     const controle = new AbortController();
     try {
-        const cesta = await identificarAbertura(estado,itens,total);
+        const cesta = await identificarAbertura(estado,itens,total,cupom);
         if (!cesta) return local();
         if (!ativa()) return erro;
         const nonce = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
@@ -472,10 +615,17 @@ function exibirResumoPix(itens, total) {
     const preco = document.createElement('strong');
     preco.textContent = formatarMoeda(total);
     soma.append('Total a pagar', preco);
-    resumo.replaceChildren(lista, soma);
+    const etapas=document.querySelector('#carrinho .ml-checkout-steps')?.cloneNode(true);
+    if(etapas){
+        etapas.children[0].className='is-done';
+        etapas.children[1].className='is-current';
+    }
+    document.querySelector('#pix-modal .ml-checkout-steps')?.remove();
+    if(etapas)resumo.before(etapas);
+    resumo.replaceChildren(lista,soma);
 }
 
-async function abrirPix(itens, total) {
+async function abrirPix(itens, total, cupom='') {
     const modal = document.getElementById('pix-modal');
     const conteudo = modal?.querySelector('.modal-content');
     if (!conteudo || !SkullSession.isVerified()) return mostrarNotificacao('Confira sua sessão e tente novamente.', 'erro');
@@ -497,7 +647,9 @@ async function abrirPix(itens, total) {
     try {
         const params = new URLSearchParams({ action:'criarPagamentoPix', entregaPix:'1', email:currentUser, nome:currentUserName,
             valor:String(total), itens:JSON.stringify(itens) });
-        const res = await abrirPixEntreAbas(itens,total,vigente,()=>consultarComLimite(scriptURL + '?' + params,60000));
+        if(cupom)params.set('cupom',cupom);
+        const solicitar=()=>consultarComLimite(scriptURL+'?'+params,60000);
+        const res = await abrirPixEntreAbas(itens,total,vigente,solicitar,cupom);
         if (!vigente()) return;
         if (res.jaPago) {
             closeModal('pix-modal');
@@ -510,6 +662,10 @@ async function abrirPix(itens, total) {
                 exibirEstadoPedidos(ok ? 'Confira seus produtos atualizados.' : 'Confira o pagamento novamente.',!ok);
             }
             return;
+        }
+        if(cupom&&(res.cupomInvalido||res.atualizarCatalogo)){
+            esquecerCupom();
+            atualizarResumoCarrinho(res.mensagem);
         }
         if (res.atualizarCatalogo) sincronizarComServidor();
         if (res.sucesso && res.confirmado) {
@@ -841,6 +997,10 @@ async function processarConfirmacaoPagamento(idPagamento, itens, resposta, vigen
         itens.every(i => p.itens.some(item => String(item.code) === String(i.code))));
     if (!resposta.lojaAplicada || !entregue()) await recuperarPedidosEntreAbas(vigente,entregue);
     if (!vigente()) return;
+    const etapas=document.querySelector('#pix-modal .ml-checkout-steps');
+    if(etapas){etapas.children[1].className='is-done';etapas.children[2].className='is-current';}
+    if(typeof cupomAtivo!=='undefined' && cupomAtivo)
+        window.ofertasCupons=(window.ofertasCupons || []).filter(o=>o.codigo!==cupomAtivo.codigo);
     const pagos = new Set(itens.map(i => String(i.code)));
     cart = cart.filter(item => !pagos.has(String(item.code)));
     atualizarContadorCarrinho();
@@ -871,8 +1031,6 @@ function injectCartProfessionalStyles() {
         
         body.cart-active .site-footer { display: none !important; }
 
-        .cart-items-container { display: flex; flex-direction: column; gap: 20px; padding: 30px; max-width: 1400px; margin: 0 auto; width: 95%; }
-        #carrinho #cart-items { padding-bottom: 180px; }
         .empty-cart-professional { text-align: center; padding: 80px 30px; background: linear-gradient(135deg, var(--dark-bg-lighter) 0%, var(--dark-bg-lightest) 100%); border-radius: var(--border-radius-lg); margin: 30px auto; border: 2px dashed var(--border-color); position: relative; overflow: hidden; max-width: 1200px; width: 90%; }
         .empty-cart-icon { font-size: 4rem; color: var(--accent-color); margin-bottom: 20px; opacity: 0.8; }
         .empty-cart-title { color: var(--text-light); margin-bottom: 10px; font-size: 1.5rem; }
@@ -882,48 +1040,6 @@ function injectCartProfessionalStyles() {
         .floating-dots span:nth-child(2) { animation-delay: 0.3s; }
         .floating-dots span:nth-child(3) { animation-delay: 0.6s; }
         @keyframes pulse { 0%, 100% { opacity: 0.5; transform: scale(1); } 50% { opacity: 1; transform: scale(1.1); } }
-        @keyframes glow-pulse { 0% { box-shadow: 0 6px 20px color-mix(in srgb, var(--verde-linha) 30%, transparent); } 50% { box-shadow: 0 8px 25px color-mix(in srgb, var(--verde-linha) 50%, transparent); } 100% { box-shadow: 0 6px 20px color-mix(in srgb, var(--verde-linha) 30%, transparent); } }
-        .cart-item-professional { display: flex; align-items: center; padding: 25px 30px; background: linear-gradient(135deg, var(--dark-bg-lighter) 0%, var(--dark-bg-lightest) 100%); border-radius: var(--border-radius-lg); border: 1px solid var(--border-color); transition: all 0.2s ease; position: relative; overflow: hidden; width: 100%; margin: 0 auto; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1); }
-        .cart-item-professional:hover { transform: translateY(-2px); border-color: var(--accent-color); box-shadow: 0 8px 25px color-mix(in srgb, var(--verde-linha) 15%, transparent); }
-        .cart-item-image-container { margin-right: 25px; flex-shrink: 0; }
-        .cart-item-img-professional { width: 100px; height: 75px; object-fit: cover; border-radius: var(--border-radius-md); border: 2px solid var(--border-color); }
-        .cart-item-details { flex: 1; display: flex; justify-content: space-between; align-items: center; gap: 20px; }
-        .cart-item-info-professional { flex: 1; display: flex; justify-content: space-between; align-items: center; gap: 20px; }
-        .cart-item-title-professional { color: var(--text-light); margin: 0; font-size: 1.2rem; font-weight: 600; text-align: left; flex: 1; }
-        .cart-item-price-professional { color: var(--accent-color); font-weight: 600; font-size: 1.3rem; white-space: nowrap; }
-        .remove-item-professional { width: 36px; height: 36px; border: none; background: transparent; color: var(--error-color); border-radius: 50%; cursor: pointer; display: flex; align-items: center; justify-content: center; opacity: 0.6; font-size: 0.85rem; }
-        .remove-item-professional:hover { background: rgba(224, 49, 49, 0.15); border: 1px solid rgba(224, 49, 49, 0.3); transform: scale(1.05); opacity: 1; }
-        .cart-summary-fixed { position: fixed; bottom: 0; left: 0; right: 0; background: linear-gradient(135deg, var(--dark-bg-lighter) 0%, var(--dark-bg-lightest) 100%); backdrop-filter: blur(10px); border-top: 2px solid var(--accent-color); padding: 15px 30px; z-index: 500; box-shadow: 0 -6px 25px rgba(0, 0, 0, 0.3); }
-        .persuasion-bar { display: flex; justify-content: center; align-items: center; gap: 25px; margin-bottom: 15px; font-size: 0.8rem; color: var(--text-light-muted); flex-wrap: wrap; min-height: 20px; }
-        .persuasion-bar span { display: flex; align-items: center; gap: 6px; }
-        #savings-indicator { color: var(--success-color); font-weight: 600; }
-        .summary-content { max-width: 1400px; margin: 0 auto; display: flex; justify-content: center; align-items: center; }
-        .checkout-btn-fixed { display: flex; align-items: center; justify-content: center; min-height: 58px; background: var(--gradiente-verde); border: none; padding: 18px 40px; border-radius: 50px; color: var(--sobre-verde); font-size: 1.1rem; font-weight: 600; cursor: pointer; transition: all 0.2s ease; position: relative; overflow: hidden; min-width: 220px; animation: glow-pulse 2.5s infinite; }
-        
-        .checkout-btn-fixed .btn-content { display: flex; align-items: center; justify-content: center; gap: 10px; }
-
-        .checkout-btn-fixed:hover { transform: translateY(-2px) scale(1.02); animation-play-state: paused; box-shadow: 0 8px 25px color-mix(in srgb, var(--verde-linha) 50%, transparent); }
-        .checkout-btn-fixed.loading .btn-content { visibility: hidden; opacity: 0; }
-        .checkout-btn-fixed .spinner { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); opacity: 0; visibility: hidden; transition: opacity 0.2s, visibility 0.2s; }
-        .checkout-btn-fixed.loading .spinner { visibility: visible; opacity: 1; }
-        .reassurance-bar { text-align: center; margin-top: 10px; color: var(--success-color); font-size: 0.8rem; display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 500; opacity: 0.9; }
-        
-        @media (max-width: 768px) {
-            .cart-summary-fixed { bottom: var(--bottom-nav-height, 70px); padding: 12px 15px; }
-            .cart-items-container { padding: 15px; width: 100%; margin: 0; gap: 15px; }
-            #carrinho #cart-items { padding-bottom: 200px; }
-            .empty-cart-professional { margin: 30px auto 0; }
-            .cart-injected-footer { display: block; max-width: 100%; padding: 30px 15px 0; }
-            .cart-item-professional { padding: 18px 20px; }
-            .cart-item-img-professional { width: 65px; height: 50px; }
-            .cart-item-details { gap: 12px; }
-            .cart-item-info-professional { gap: 8px; flex-direction: column; align-items: flex-start; }
-            .cart-item-title-professional { font-size: 0.8rem; white-space: normal; }
-            .cart-item-price-professional { font-size: 0.95rem; }
-            .persuasion-bar { gap: 15px; justify-content: space-around; }
-            .checkout-btn-fixed { width: 100%; font-size: 1.15rem; min-height: 56px; }
-        }
-
         @keyframes qr-glow { 0%, 100% { box-shadow: 0 0 15px color-mix(in srgb, var(--verde-linha) 60%, transparent); } 50% { box-shadow: 0 0 25px color-mix(in srgb, var(--verde-linha) 90%, transparent); } }
         #pix-modal .modal-content { background: linear-gradient(135deg, var(--dark-bg-lighter) 0%, var(--dark-bg-lightest) 100%); border: 1px solid var(--border-color); border-radius: var(--border-radius-lg); box-shadow: 0 8px 30px rgba(0,0,0,0.3); max-width: 400px; width: 90%; padding: 0; overflow: hidden; animation: modalFadeIn 0.3s ease; position: relative; }
         #pix-modal .close-modal { position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; background: rgba(0,0,0,0.2); border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--text-light-muted); cursor: pointer; transition: all 0.2s ease; z-index: 10; border: none; font-size: 1rem; }
