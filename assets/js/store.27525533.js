@@ -3779,7 +3779,7 @@ function reservarAbaDownload() {
         aba = window.open('about:blank', '_blank');
         if (!aba) return null;
         aba.opener = null;
-        aba.document.title = 'Download • Skull Store';
+        aba.document.title = 'Download • Skull Legion';
         aba.document.body.textContent = 'Verificando seu acesso ao arquivo…';
         return aba;
     } catch {

@@ -1,6 +1,6 @@
 {
-  "name": "Skull Store",
-  "short_name": "Skull Store",
+  "name": "Skull Legion",
+  "short_name": "Skull Legion",
   "start_url": "../index.html",
   "scope": "../",
   "display": "standalone",

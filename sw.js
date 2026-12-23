@@ -1,9 +1,9 @@
 'use strict';
 
-// Skull Store Service Worker — Cache de imagens do Drive com renovação sob demanda + 0ms em bundles com hash
+// Skull Legion Service Worker — Cache de imagens do Drive com renovação sob demanda + 0ms em bundles com hash
 // Bypass absoluto (100% intocado) em Google Apps Script, GViz, Mercado Pago e localhost.
 
-const CACHE_NAME = 'skull-store-1798007942034';
+const CACHE_NAME = 'skull-store-1798010054690';
 const IMAGE_PREFIX = 'skull-store-images-';
 const CACHE_IMAGES = IMAGE_PREFIX + 'persistent-v1';
 const DAY = 86400000;
@@ -131,7 +131,7 @@ function isProductImageUrl(rawUrl) {
 
 function offlineHtmlResponse() {
   return new Response(
-    '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0c0f15"><title>Skull Store — Offline</title></head><body style="margin:0;background:#07090d;color:#f1f3f5;font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;text-align:center;padding:24px"><main><h1 style="font-size:18px;margin:0 0 8px;color:#65edc1">Skull Store</h1><p style="margin:0;color:#adb5bd">Sem conexão no momento. Tente novamente em instantes.</p></main></body></html>',
+    '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0c0f15"><title>Skull Legion — Offline</title></head><body style="margin:0;background:#07090d;color:#f1f3f5;font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;text-align:center;padding:24px"><main><h1 style="font-size:18px;margin:0 0 8px;color:#65edc1">Skull Legion</h1><p style="margin:0;color:#adb5bd">Sem conexão no momento. Tente novamente em instantes.</p></main></body></html>',
     { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
   );
 }
