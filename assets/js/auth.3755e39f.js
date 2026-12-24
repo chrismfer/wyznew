@@ -434,6 +434,10 @@ const SkullSession = (() => {
         return verified;
     }
     async function request(action, payload = {}) {
+        const local = (globalThis.location?.protocol==='file:' || ['localhost','127.0.0.1','[::1]'].includes(globalThis.location?.hostname)) &&
+            ['login','validarSessaoUsuario','cadastro'].includes(action);
+        if(['login','validarSessaoUsuario','cadastro'].includes(action))
+            payload={...payload,agendaCupons:'1',janelasCupons:'1',...(local?{previaLocal:'1'}:{})};
         const ek = GasEnvelopeCrypto.generateEphemeralKey();
         const controller = new AbortController();
         const deadline = setTimeout(() => controller.abort(), payload.incluirLoja ? 30000 : 15000);
@@ -443,7 +447,10 @@ const SkullSession = (() => {
             body: new URLSearchParams({ ...payload, action, enc:'1', ek }).toString(), referrerPolicy:'no-referrer', cache: 'no-store', signal: controller.signal
         });
         if (!response.ok) throw new Error('Não foi possível validar a sessão. Tente novamente.');
-        return await GasEnvelopeCrypto.unwrapCompressedGasResponse(await response.text(), ek, false);
+        const data=await GasEnvelopeCrypto.unwrapCompressedGasResponse(await response.text(), ek, false);
+        if(local && data?.sucesso && data.sessionToken && data.adminLocal!==true)
+            return {sucesso:false,mensagem:'Acesso local restrito a administradores ativos.'};
+        return data;
         } finally { clearTimeout(deadline); }
     }
     async function validate(force = false, knownCatalogHash = '', receberCatalogo = null, knownPublicHash = '', incluirLoja = false) {

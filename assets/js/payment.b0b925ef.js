@@ -83,6 +83,8 @@ function adicionarAoCarrinho(code) {
         imagem: produto.imagem || CAPA_INDISPONIVEL
     });
 
+    // Em telas largas o carrinho fica no cabeçalho, ocultado ao rolar a grade.
+    if (window.matchMedia('(min-width:993px)').matches) mostrarCabecalhoLoja();
     animateCartIcon();
     mostrarNotificacao(`${produto.nome} adicionado!`, 'sucesso');
     atualizarContadorCarrinho();
@@ -213,10 +215,72 @@ function atualizarCarrinho() {
 }
 
 let cupomAtivo=null, validacaoCupom=0, vencimentoCupom;
+let cestaFalha='',manualFaixa='', esperaFaixa, pedidoFaixa='', falhaFaixa='';
+function modoProgressivo(){
+    return (window.ofertasCupons||[]).find(o=>o.progressivo===true);
+}
+function exibirGanho(c){
+    const btn=document.getElementById('ganho-carrinho');
+    if(!btn)return;
+    btn.hidden=!c?.progressivo||!c.desconto;
+    btn.textContent=btn.hidden?'':'Você economiza mais '+formatarMoeda(c.desconto)+' · Ver carrinho →';
+    btn.onclick=()=>document.querySelector('.header-nav-btn[data-tab="carrinho"]').click();
+}
+function renovarCotacao(){
+    if(!cart.length||!currentUser||!modoProgressivo())return;
+    esquecerCupom();
+    atualizarResumoCarrinho();
+}
+function programarCotacao(){
+    if(!modoProgressivo()||cupomAtivo||!cart.length||!SkullSession.isVerified())return;
+    const cesta=chaveCupom();
+    if(pedidoFaixa===cesta||falhaFaixa)return;
+    clearTimeout(esperaFaixa);
+    pedidoFaixa=cesta;
+    const v=++validacaoCupom;
+    esperaFaixa=setTimeout(async()=>{
+        const vigente=()=>v===validacaoCupom&&cesta===chaveCupom();
+        if(!vigente())return;
+        const inicio=Date.now();
+        try{
+            const params=new URLSearchParams({action:'validarCupom',email:currentUser,cupom:manualFaixa,
+                itens:JSON.stringify(cart.map(({code,preco})=>({code,preco})))});
+            const r=await consultarComLimite(scriptURL+'?'+params,20000);
+            if(!vigente())return;
+            if(r.atualizarCatalogo)sincronizarComServidor();
+            if(!r.sucesso||!r.progressivo||!r.revisao||!Number.isFinite(r.validadeMs)||r.validadeMs<0||
+                !Number.isFinite(r.desconto)||r.desconto<0||!Number.isFinite(r.total)||r.itens.length!==cart.length)throw Error();
+            const valores=new Map(r.itens.map(i=>[String(i.code),i.preco]));
+            if(cart.some(i=>!(valores.get(String(i.code))>0)||valores.get(String(i.code))>i.preco)||
+               cart.reduce((s,i)=>s+Math.round(valores.get(String(i.code))*100),0)!==Math.round(r.total*100)||
+               Math.round((r.total+r.desconto)*100)!==Math.round(calcularTotal()*100))throw Error();
+            cupomAtivo={...r,cesta,valores,ate:r.validadeMs?inicio+r.validadeMs:Infinity};
+            if(r.validadeMs)acompanharCupom();
+        }catch(_){
+            if(vigente()){cestaFalha=cesta;falhaFaixa='Não foi possível confirmar os preços. Tente novamente.'}
+        }finally{
+            if(vigente()){pedidoFaixa='';atualizarResumoCarrinho()}
+        }
+    },300);
+}
+window.addEventListener('online',()=>{if(falhaFaixa)renovarCotacao()});
+window.addEventListener('offline',()=>{
+    if(!modoProgressivo()||!cart.length)return;
+    esquecerCupom();cestaFalha=chaveCupom();falhaFaixa='Sem conexão. Reconecte para confirmar o total.';atualizarResumoCarrinho();
+});
+document.addEventListener('visibilitychange',()=>{
+    if(!document.hidden&&modoProgressivo()&&(falhaFaixa||cupomAtivo?.ate<=Date.now()))renovarCotacao();
+});
 function chaveCupom() {
+    if(modoProgressivo())return JSON.stringify([currentUser,SkullSession.generation(),isVIP,modoProgressivo().revisao,manualFaixa,
+        cestaPix(cart),cart.map(i=>{const p=produtos.find(x=>x.code===i.code);return [p?.tempo,p?.valorAvulso]})]);
     return JSON.stringify([currentUser,SkullSession.generation(),isVIP,cestaPix(cart)]);
 }
 function esquecerCupom() {
+    clearTimeout(esperaFaixa);
+    pedidoFaixa=falhaFaixa='';
+    if(!cart.length||!currentUser||!modoProgressivo())manualFaixa=cestaFalha='';
+    exibirGanho(null);
     clearTimeout(vencimentoCupom);
     validacaoCupom++;
     cupomAtivo=null;
@@ -229,16 +293,19 @@ function acompanharCupom() {
         vencimentoCupom=setTimeout(acompanharCupom,Math.min(restante,2147483647));
         return;
     }
+    if(cupomAtivo.progressivo)return renovarCotacao();
     esquecerCupom();
     atualizarResumoCarrinho('O cupom expirou. Confira o novo total.');
 }
-async function aplicarCupom(event) {
-    event.preventDefault();
-    const form=event.currentTarget;
+async function aplicarCupom(form,oferta=null) {
+    if(modoProgressivo()){
+        manualFaixa=cupomAtivo?.codigo?'':form.querySelector('input').value.trim().toUpperCase();
+        renovarCotacao();return;
+    }
     if(cupomAtivo){esquecerCupom();atualizarResumoCarrinho();return;}
     const campo=form.querySelector('input'), botao=form.querySelector('button');
-    const codigo=campo.value.trim().toUpperCase();
-    if(!codigo||botao.disabled)return;
+    const codigo=oferta?'':campo.value.trim().toUpperCase();
+    if(campo.disabled || (!oferta && (!codigo||botao.disabled)))return;
     const versao=++validacaoCupom, cesta=chaveCupom(), inicio=Date.now();
     const msg=document.querySelector('#cupom-aviso');
     const pagar=document.getElementById('checkout-btn');
@@ -249,6 +316,7 @@ async function aplicarCupom(event) {
     try {
         const params=new URLSearchParams({action:'validarCupom',email:currentUser,cupom:codigo,
             itens:JSON.stringify(cart.map(({code,preco})=>({code,preco})))});
+        if(oferta)params.set('janela',[oferta.inicio,oferta.ate,oferta.minimo,Math.round(oferta.percentual*100)].join(':'));
         const r=await consultarComLimite(scriptURL+'?'+params,20000);
         if(!vigente())return;
         if(!r.sucesso){
@@ -257,10 +325,11 @@ async function aplicarCupom(event) {
             return;
         }
         const valores=new Map(r.itens.map(i=>[String(i.code),i.preco]));
-        if(r.codigo!==codigo||!Number.isFinite(r.validadeMs)||!Number.isFinite(r.total)||!(r.desconto>0)||
+        if((oferta ? !/^[A-Z0-9][A-Z0-9_-]{0,63}$/.test(r.codigo||'') || r.percentual!==oferta.percentual : r.codigo!==codigo)||!Number.isFinite(r.validadeMs)||!Number.isFinite(r.total)||!(r.desconto>0)||
             cart.some(i=>!(valores.get(String(i.code))>0)||valores.get(String(i.code))>i.preco)||
             cart.reduce((s,i)=>s+Math.round(valores.get(String(i.code))*100),0)!==Math.round(r.total*100)||
             Math.round((r.total+r.desconto)*100)!==Math.round(calcularTotal()*100))throw Error();
+        if(oferta)oferta.codigo=r.codigo;
         cupomAtivo={...r,cesta,valores,ate:inicio+r.validadeMs};
         atualizarResumoCarrinho();
         if(typeof atualizarSeloCupom==='function')atualizarSeloCupom();
@@ -269,7 +338,8 @@ async function aplicarCupom(event) {
         if(vigente())msg.textContent='Não foi possível validar agora. Tente novamente.';
     } finally {
         if(form.isConnected){
-            pagar.disabled=botao.disabled=campo.disabled=false;
+            pagar.disabled=campo.disabled=false;
+            botao.disabled=!campo.value.trim();
             botao.textContent='Aplicar';
         }
     }
@@ -279,46 +349,75 @@ function atualizarResumoCarrinho(aviso='') {
     if(!resumo||!cart.length)return;
     if(cupomAtivo&&cupomAtivo.cesta!==chaveCupom()){
         esquecerCupom();
-        aviso='Carrinho alterado. Aplique o cupom novamente.';
+        if(!modoProgressivo())aviso='Carrinho alterado. Aplique o cupom novamente.';
     }
+    const progressivo=modoProgressivo();
+    if(falhaFaixa&&navigator.onLine&&cestaFalha!==chaveCupom())falhaFaixa='';
+    programarCotacao();
     const c=cupomAtivo;
+    exibirGanho(c);
     const subtotal=calcularTotal(), total=c?c.total:subtotal;
-    let original=0;
+    let original=0,substituido=0;
+    const originais=new Map(c?.progressivo?c.itens.map(i=>[String(i.code),i.original]):[]);
     for(const i of cart){
         const produto=produtos.find(p=>p.code===i.code);
-        original+=Math.max(i.preco,precoEmReais(produto?.valorAvulso)||0);
+        const referencia=originais.get(String(i.code))??Math.max(i.preco,precoEmReais(produto?.valorAvulso)||0);
+        original+=referencia;
+        if(c?.progressivo&&c.valores.get(String(i.code))<i.preco)substituido+=referencia-i.preco;
         const linha=document.querySelector('#cart-items [data-code="'+CSS.escape(String(i.code))+'"]');
         if(!linha)continue;
         const preco=c?c.valores.get(String(i.code)):i.preco;
         linha.classList.toggle('em-promocao',Boolean(c||precoEmReais(produto?.valorPromocao)>0));
         linha.querySelector('.cart-item-price-professional').textContent=formatarMoeda(preco);
+        if(progressivo){
+            const ganho=preco<i.preco?referencia-preco:0;
+            linha.classList.toggle('em-promocao',preco<referencia);
+            linha.querySelector('del').textContent=ganho>0?formatarMoeda(referencia):'';
+            linha.querySelector('small').textContent=ganho>0?(c.automatico?'Automático':'Cupom')+' · − '+formatarMoeda(ganho):
+                precoEmReais(produto?.valorPromocao)===preco?'Promoção mantida':'';
+            continue;
+        }
         linha.querySelector('del').textContent=c?formatarMoeda(i.preco):'';
         linha.querySelector('small').textContent=c?'Cupom '+c.codigo+' · − '+formatarMoeda(i.preco-preco):precoEmReais(produto?.valorPromocao)>0?'Promoção':'';
     }
     const quantidade=cart.length+(cart.length===1?' item':' itens');
     document.querySelector('#cart-count-label').textContent=quantidade;
     const codigo=_escapeAttr(c?.codigo);
+    const aplicado=c&&(!progressivo||c.codigo);
     const bloco=document.getElementById('cart-coupon');
+    if(falhaFaixa)cestaFalha=chaveCupom();
     // Preservar digitação, foco e validação em curso se o catálogo só mudou visualmente.
-    const ofertas=(window.ofertasCupons || []).filter(o=>o.ate>Date.now());
-    const estado=JSON.stringify([chaveCupom(),original,codigo,c?.percentual,ofertas]);
+    const ofertas=(window.ofertasCupons || []).filter(o=>o.ate>Date.now() && (!o.inicio||o.inicio<=Date.now()));
+    const estado=JSON.stringify([chaveCupom(),original,codigo,c?.percentual,ofertas,c?.revisao,falhaFaixa]);
     if(bloco.estadoCupom===estado && bloco.querySelector('form') && resumo.querySelector('#checkout-btn')){
         if(aviso)bloco.querySelector('p').textContent=aviso;
         return;
     }
     clearTimeout(bloco.expirarOfertas);
     bloco.estadoCupom=estado;
+    const antigo=bloco.querySelector('input'),foco=antigo&&antigo===document.activeElement;
     bloco.innerHTML=`
-        <header><h2><i class="fas fa-shield-alt"></i>Cupom de desconto</h2>${c?'<b>✓ Aplicado</b>':''}</header>
-        <form class="ml-coupon ${c?'ml-coupon-applied':'ml-coupon-form'}">
-            ${c?'<div><strong>'+codigo+'</strong><small>Economia de '+formatarMoeda(c.desconto)+' ('+c.percentual+'%) aplicada</small></div>':'<input id="codigo-cupom" aria-label="Código do cupom" maxlength="64" required autocomplete="off" placeholder="Insira seu código" aria-describedby="cupom-aviso">'}
-            <button type="submit">${c?'Remover':'Aplicar'}</button>
+        <header><h2><i class="fas fa-shield-alt"></i>Cupom de desconto</h2>${aplicado?'<b>✓ Aplicado</b>':''}</header>
+        <form class="ml-coupon ${aplicado?'ml-coupon-applied':'ml-coupon-form'}">
+            ${aplicado?'<div><strong>'+codigo+'</strong><small>Economia de '+formatarMoeda(c.desconto)+(progressivo?'':' ('+c.percentual+'%)')+' aplicada</small></div>':'<input id="codigo-cupom" aria-label="Código do cupom" maxlength="64" required autocomplete="off" placeholder="Insira seu código" aria-describedby="cupom-aviso">'}
+            <button type="submit">${aplicado?'Remover':'Aplicar'}</button>
         </form><p id="cupom-aviso" role="status"></p>`;
-    bloco.querySelector('form').addEventListener('submit',aplicarCupom);
+    bloco.querySelector('form').addEventListener('submit',event=>{event.preventDefault();aplicarCupom(event.currentTarget)});
     const entrada=bloco.querySelector('input');
     if(entrada){
         const aplicar=bloco.querySelector('button');
         aplicar.disabled=true;
+        if(progressivo){
+            entrada.value=antigo?.value??manualFaixa;
+            aplicar.disabled=!entrada.value.trim();
+            if(foco){entrada.focus({preventScroll:true});entrada.setSelectionRange(antigo.selectionStart,antigo.selectionEnd)}
+            if(c?.sugestao){
+                const usar=document.createElement('button');
+                usar.type='button';usar.className='sugestao-faixa';usar.textContent='Aplicar cupom '+c.sugestao;
+                usar.onclick=()=>{entrada.value=c.sugestao;entrada.form.requestSubmit()};
+                bloco.append(usar);
+            }
+        }
         if(ofertas.length){
             const lista=document.createElement('div');
             lista.className='cupons-disponiveis';
@@ -327,10 +426,14 @@ function atualizarResumoCarrinho(aviso='') {
                 usar.type='button';
                 usar.disabled=cart.length<oferta.minimo;
                 const condicao=oferta.minimo>1?' · a partir de '+oferta.minimo+' produtos':'';
-                usar.textContent=oferta.codigo+' · '+oferta.percentual.toLocaleString('pt-BR')+'% de desconto'+condicao;
+                usar.textContent=(oferta.codigo||'Aplicar cupom')+' · '+oferta.percentual.toLocaleString('pt-BR')+'% de desconto'+condicao;
                 usar.addEventListener('click',()=>{
                     if(entrada.disabled)return;
                     if(Date.now()>=oferta.ate){usar.remove();return;}
+                    if(!oferta.codigo){
+                        aplicarCupom(entrada.form,oferta);
+                        return;
+                    }
                     entrada.value=oferta.codigo;
                     entrada.dispatchEvent(new Event('input'));
                     entrada.form.requestSubmit();
@@ -360,14 +463,20 @@ function atualizarResumoCarrinho(aviso='') {
             bloco.querySelector('p').textContent='';
         });
     }
+    if(progressivo){
+        if(!c)aviso=falhaFaixa||'Conferindo o melhor preço…';
+        else if(manualFaixa&&!c.codigo)aviso='Cupom não aplicado nem utilizado. Mantivemos o melhor preço disponível.';
+        else if(c.automatico)aviso='O melhor desconto disponível já está no total.';
+        else if(!aviso)aviso='Ao adicionar produtos, você pode liberar descontos automáticos.';
+    }
     bloco.querySelector('p').textContent=aviso;
     resumo.innerHTML=`
       <aside class="ml-card cart-summary-fixed">
         <header><h2><i class="fas fa-receipt"></i>Resumo da compra</h2></header>
         <div class="ml-resumo">
           <div>Produtos (${cart.length})<strong>${formatarMoeda(original)}</strong></div>
-          ${original-subtotal>.004?'<div>Descontos nos produtos<b>− '+formatarMoeda(original-subtotal)+'</b></div>':''}
-          ${c?'<div class="cupom-total">Cupom '+codigo+'<strong>− '+formatarMoeda(c.desconto)+'</strong></div>':''}
+          ${original-subtotal-substituido>.004?'<div>Descontos nos produtos<b>− '+formatarMoeda(original-subtotal-substituido)+'</b></div>':''}
+          ${c?.desconto?'<div class="cupom-total">'+(c.automatico?'Desconto automático':'Cupom '+codigo)+'<strong>− '+formatarMoeda(c.desconto+substituido)+'</strong></div>':''}
           <div class="ml-total">Total<strong>${formatarMoeda(total)}</strong></div>
           ${original-total>.004?'<div id="savings-indicator">Você economiza '+formatarMoeda(original-total)+'</div>':''}
           <p><i class="fas fa-bolt"></i>Acesso após a confirmação do Pix</p>
@@ -375,7 +484,12 @@ function atualizarResumoCarrinho(aviso='') {
           <button id="checkout-btn" class="checkout-btn-fixed"><span class="btn-content"><i class="fab fa-pix"></i> Pagar com Pix · ${formatarMoeda(total)}</span></button>
         </div>
       </aside>`;
-    resumo.querySelector('button').addEventListener('click',checkout);
+    const botaoPix=resumo.querySelector('button');
+    if(progressivo&&!c){
+        botaoPix.disabled=!falhaFaixa;
+        botaoPix.textContent=falhaFaixa?'Atualizar total':'Conferindo total…';
+        botaoPix.addEventListener('click',renovarCotacao);
+    }else botaoPix.addEventListener('click',checkout);
 }
 function atualizarBotoesAddCarrinho(code) {
     document.querySelectorAll(`.add-to-cart[data-id="${code}"]`).forEach(botao => {
@@ -451,11 +565,12 @@ window.addEventListener('online', () => retomarPix?.());
 async function checkout() {
     if (!cart.length) return mostrarNotificacao('Seu carrinho está vazio', 'erro');
     const c=cupomAtivo;
+    if(modoProgressivo()&&!c)return renovarCotacao();
     if(c&&(c.cesta!==chaveCupom()||c.ate<=Date.now())){
         esquecerCupom();
         return atualizarResumoCarrinho('Cupom desatualizado. Confira o valor antes de pagar.');
     }
-    return abrirPix(cart.map(({code,nome,preco})=>({code,nome,preco:c?c.valores.get(String(code)):preco})),c?c.total:calcularTotal(),c?.codigo);
+    return abrirPix(cart.map(({code,nome,preco})=>({code,nome,preco:c?c.valores.get(String(code)):preco})),c?c.total:calcularTotal(),c?.progressivo?manualFaixa:c?.codigo,c?.revisao);
 }
 
 function nomeOferta(p) {
@@ -627,7 +742,7 @@ function exibirResumoPix(itens, total) {
     resumo.replaceChildren(lista,soma);
 }
 
-async function abrirPix(itens, total, cupom='') {
+async function abrirPix(itens, total, cupom='',revisao='') {
     const modal = document.getElementById('pix-modal');
     const conteudo = modal?.querySelector('.modal-content');
     if (!conteudo || !SkullSession.isVerified()) return mostrarNotificacao('Confira sua sessão e tente novamente.', 'erro');
@@ -650,8 +765,9 @@ async function abrirPix(itens, total, cupom='') {
         const params = new URLSearchParams({ action:'criarPagamentoPix', entregaPix:'1', email:currentUser, nome:currentUserName,
             valor:String(total), itens:JSON.stringify(itens) });
         if(cupom)params.set('cupom',cupom);
+        if(revisao)params.set('revisaoCotacao',revisao);
         const solicitar=()=>consultarComLimite(scriptURL+'?'+params,60000);
-        const res = await abrirPixEntreAbas(itens,total,vigente,solicitar,cupom);
+        const res = await abrirPixEntreAbas(itens,total,vigente,solicitar,revisao||cupom);
         if (!vigente()) return;
         if (res.jaPago) {
             closeModal('pix-modal');
@@ -665,7 +781,7 @@ async function abrirPix(itens, total, cupom='') {
             }
             return;
         }
-        if(cupom&&(res.cupomInvalido||res.atualizarCatalogo)){
+        if((cupom||revisao)&&(res.cupomInvalido||res.atualizarCatalogo)){
             esquecerCupom();
             atualizarResumoCarrinho(res.mensagem);
         }
@@ -1001,8 +1117,9 @@ async function processarConfirmacaoPagamento(idPagamento, itens, resposta, vigen
     if (!vigente()) return;
     const etapas=document.querySelector('#pix-modal .ml-checkout-steps');
     if(etapas){etapas.children[1].className='is-done';etapas.children[2].className='is-current';}
-    if(typeof cupomAtivo!=='undefined' && cupomAtivo)
+    if(typeof cupomAtivo!=='undefined' && cupomAtivo&&!cupomAtivo.progressivo)
         window.ofertasCupons=(window.ofertasCupons || []).filter(o=>o.codigo!==cupomAtivo.codigo);
+    if(typeof atualizarSeloCupom==='function')atualizarSeloCupom();
     const pagos = new Set(itens.map(i => String(i.code)));
     cart = cart.filter(item => !pagos.has(String(item.code)));
     atualizarContadorCarrinho();

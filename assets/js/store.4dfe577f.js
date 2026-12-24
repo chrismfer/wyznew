@@ -434,6 +434,10 @@ const SkullSession = (() => {
         return verified;
     }
     async function request(action, payload = {}) {
+        const local = (globalThis.location?.protocol==='file:' || ['localhost','127.0.0.1','[::1]'].includes(globalThis.location?.hostname)) &&
+            ['login','validarSessaoUsuario','cadastro'].includes(action);
+        if(['login','validarSessaoUsuario','cadastro'].includes(action))
+            payload={...payload,agendaCupons:'1',janelasCupons:'1',...(local?{previaLocal:'1'}:{})};
         const ek = GasEnvelopeCrypto.generateEphemeralKey();
         const controller = new AbortController();
         const deadline = setTimeout(() => controller.abort(), payload.incluirLoja ? 30000 : 15000);
@@ -443,7 +447,10 @@ const SkullSession = (() => {
             body: new URLSearchParams({ ...payload, action, enc:'1', ek }).toString(), referrerPolicy:'no-referrer', cache: 'no-store', signal: controller.signal
         });
         if (!response.ok) throw new Error('Não foi possível validar a sessão. Tente novamente.');
-        return await GasEnvelopeCrypto.unwrapCompressedGasResponse(await response.text(), ek, false);
+        const data=await GasEnvelopeCrypto.unwrapCompressedGasResponse(await response.text(), ek, false);
+        if(local && data?.sucesso && data.sessionToken && data.adminLocal!==true)
+            return {sucesso:false,mensagem:'Acesso local restrito a administradores ativos.'};
+        return data;
         } finally { clearTimeout(deadline); }
     }
     async function validate(force = false, knownCatalogHash = '', receberCatalogo = null, knownPublicHash = '', incluirLoja = false) {
@@ -1765,6 +1772,7 @@ const GvizClient = (function () {
                 (meta.count != null && Number(meta.count) !== payload.produtos.length) ||
                 (meta.updatedAt && meta.updatedAt !== payload.updatedAt)) throw new Error('Payload BOOT invalido');
             recordSuccess();
+            receberCampanhas(meta.campanhas);
             return payload;
         } catch (err) {
             recordFailure();
@@ -1824,6 +1832,7 @@ const GvizClient = (function () {
         const prazo = emRepouso ? 8000 : undefined;
         const meta = await fetchMeta(base, prazo);
         if (!meta || !vigente()) return null;
+        if(meta.campanhas){try{receberCampanhas(JSON.parse(meta.campanhas))}catch{} }
         if (meta.previas_0 && typeof receberPrevias === 'function') {
             try {
                 let texto = '';
@@ -2035,21 +2044,104 @@ var currentUserName = null;
 var isVIP = false;
 let sessionNavigationPending = false;
 
-let prazoSeloCupom;
+let prazoSeloCupom, agendaVisitante=[], grupoCupom, inicioCicloCupom;
+function receberCampanhas(lista) {
+    if(!Array.isArray(lista))return;
+    if(JSON.stringify(lista)===JSON.stringify(agendaVisitante))return;
+    const publicadas=itens=>JSON.stringify(itens.filter(o=>o?.codigo));
+    const mudou=publicadas(lista)!==publicadas(agendaVisitante);
+    agendaVisitante=lista;
+    if(currentUser&&(lista.some(o=>o?.progressivo)||window.ofertasCupons?.some(o=>o?.progressivo))){
+        window.ofertasCupons=lista;
+        atualizarSeloCupom();
+        if(typeof cart!=='undefined'&&cart.length)atualizarResumoCarrinho();
+        return;
+    }
+    if(currentUser && !mudou){
+        // Uma nova janela sem nome é só informação de vitrine. Validar uso no clique.
+        const atuais=(window.ofertasCupons||[]).filter(o=>o.codigo);
+        const novas=lista.filter(o=>o && !o.codigo && !atuais.some(a=>
+            a.inicio===o.inicio && a.ate===o.ate && a.minimo===o.minimo && a.percentual===o.percentual));
+        window.ofertasCupons=atuais.concat(novas);
+    }
+    if(!currentUser || !mudou) atualizarSeloCupom();
+    else if(catalogoPronto && SkullSession.isVerified() && !document.hidden)
+        revalidateUserSession();
+}
+
 function atualizarSeloCupom() {
     clearTimeout(prazoSeloCupom);
     const agora=Date.now();
-    const fim=(window.ofertasCupons || []).reduce((ate,o)=>Math.max(ate,Number(o.ate)||0),
-        typeof cupomAtivo!=='undefined' && cupomAtivo ? cupomAtivo.ate : 0);
-    const disponivel=Boolean(currentUser && fim>agora);
-    document.documentElement.classList.toggle('com-cupom',disponivel);
-    if(disponivel)prazoSeloCupom=setTimeout(atualizarSeloCupom,Math.min(fim-agora,2147483647));
+    const lista=currentUser ? window.ofertasCupons || [] : agendaVisitante;
+    const disponiveis=lista.filter(o=>o && (o.codigo ? /^[A-Z0-9][A-Z0-9_-]{0,63}$/.test(o.codigo)
+        : Number.isFinite(o.inicio) && o.inicio>0 && o.inicio<o.ate && Number.isSafeInteger(o.minimo) && o.minimo>=0) &&
+        o.percentual>0 && o.percentual<100 && Number.isFinite(o.ate) && o.ate>agora);
+    const ativas=disponiveis.filter(o=>!o.inicio || o.inicio<=agora).sort((a,b)=>(b.inicio||0)-(a.inicio||0));
+    const grupo=ativas.map(o=>[o.codigo,o.inicio,o.ate,o.percentual,o.minimo].join(':')).join('|');
+    if(grupoCupom!==grupo){
+        grupoCupom=grupo;inicioCicloCupom=agora;
+        if(currentUser && document.querySelector('#carrinho.active') && typeof atualizarResumoCarrinho==='function'){
+            const campo=document.getElementById('codigo-cupom');
+            if(campo && !campo.disabled){
+                const valor=campo.value,foco=campo===document.activeElement,pos=campo.selectionStart;
+                atualizarResumoCarrinho();
+                const novo=document.getElementById('codigo-cupom');
+                if(novo && novo!==campo){
+                    novo.value=valor;
+                    novo.dispatchEvent(new Event('input'));
+                    if(foco){novo.focus({preventScroll:true});novo.setSelectionRange(pos,pos)}
+                }
+            }
+        }
+    }
+    const decorrido=Math.max(0,agora-inicioCicloCupom);
+    const oferta=ativas.length?ativas[Math.floor(decorrido/8000)%ativas.length]:null;
+    const grade=document.getElementById('product-grid');
+    if(!grade)return;
+    const dois=n=>String(n).padStart(2,'0');
+    const segundos=oferta?Math.ceil((oferta.ate-agora)/1000):0;
+    const dias=Math.floor(segundos/86400);
+    const tempo=(dias?dias+'d ':'')+dois(Math.floor(segundos/3600)%24)+':'+dois(Math.floor(segundos/60)%60)+':'+dois(segundos%60);
+    const reduzir=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const fase=Math.floor(decorrido/4000)%2;
+    const nome=oferta?.codigo ? 'CUPOM EXCLUSIVO: '+oferta.codigo : 'CUPOM LIBERADO NO CARRINHO';
+    const desconto=oferta ? 'RECEBA '+Number(oferta.percentual).toLocaleString('pt-BR')+'% OFF' : '';
+    for(const faixa of grade.querySelectorAll('.faixa-cupom')){
+        if(!oferta){
+            if(!faixa.hidden){faixa.hidden=true;faixa.replaceChildren();faixa.removeAttribute('title')}
+            continue;
+        }
+        if(faixa.hidden){
+            faixa.hidden=false;
+            faixa.innerHTML='<span class="mensagem-cupom"></span><time></time>';
+        }
+        const texto=reduzir ? desconto+' · '+(oferta.codigo||'NO CARRINHO') : fase?nome:desconto;
+        const msg=faixa.firstChild;
+        if(msg.textContent!==texto){
+            const trocar=!!msg.textContent;
+            msg.textContent=texto;
+            faixa.title=desconto+' · '+nome+(oferta.minimo>1?' · A partir de '+oferta.minimo+' produtos':'');
+            faixa.classList.toggle('cupom-longo',texto.length>26);
+            if(trocar && !reduzir && msg.animate)
+                msg.animate([{transform:'translateX(-12px)',opacity:0},{transform:'translateX(0)',opacity:1}],{duration:340,easing:'ease-out'});
+        }
+        if(faixa.lastChild.textContent!==tempo)faixa.lastChild.textContent=tempo;
+    }
+    if(!document.hidden && disponiveis.length){
+        const proximo=Math.min(...disponiveis.map(o=>o.inicio>agora?o.inicio:o.ate));
+        prazoSeloCupom=setTimeout(atualizarSeloCupom,Math.min(2147483647,Math.max(0,proximo-Date.now()),oferta?1000:Infinity));
+    }
 }
+document.addEventListener('visibilitychange',()=>{
+    if(document.hidden)clearTimeout(prazoSeloCupom);
+    else atualizarSeloCupom();
+});
+window.addEventListener('pageshow',e=>{if(e.persisted)atualizarSeloCupom()});
 
 function resetPrivateInterface() {
     window.ofertasCupons=[];
     clearTimeout(prazoSeloCupom);
-    document.documentElement.classList.remove('com-cupom');
+    queueMicrotask(atualizarSeloCupom);
     clearTimeout(timerElite);
     timerElite = null;
     currentUser = null; currentUserName = null; isVIP = false;
@@ -2143,6 +2235,11 @@ async function revalidarSessaoAtual() {
         if (resposta?.token) saveApiToken(resposta.token);
         const changed = currentUser !== session.email || isVIP !== session.isVIP;
         applyVerifiedSession(session);
+        if(Array.isArray(resposta?.ofertasCupons)){
+            window.ofertasCupons=resposta.ofertasCupons;
+            atualizarSeloCupom();
+            if(document.getElementById('carrinho')?.classList.contains('active')||window.ofertasCupons.some(o=>o.progressivo))atualizarResumoCarrinho();
+        }
         conectarPedidos(resposta);
         const aplicada = aplicarAtualizacaoRecebida(resposta, base, sequencia);
         if (changed && !aplicada) await sincronizarComServidor();
@@ -2521,6 +2618,7 @@ function _aplicarOverlayUsuarioNoCatalogo(baseProdutos, overlay, vipFlag) {
 
 function _montarUrlInitialStoreData(usarKnownHash = true) {
     const params = ['action=getInitialStoreData'];
+    if(!currentUser)params.push('agendaCupons=1');
     if (currentUser) params.push(`email=${encodeURIComponent(currentUser)}`);
     if (usarKnownHash && currentCatalogHash && Array.isArray(window.produtos) && window.produtos.length > 0) {
         params.push(`knownCatalogHash=${encodeURIComponent(currentCatalogHash)}`);
@@ -2584,6 +2682,7 @@ function refletirMudancasNoCarrinho(antes) {
     if (!valores && !visual) return;
     atualizarItensDoCatalogo();
     if (cart.length !== itens.length) atualizarContadorCarrinho();
+    if(valores&&typeof modoProgressivo==='function'&&modoProgressivo()&&!document.querySelector('#carrinho.active'))atualizarCarrinho();
     if (!document.getElementById('carrinho')?.classList.contains('active')) return;
     const linhas = document.querySelectorAll('#cart-items .cart-item-professional');
     if (!cart.length || linhas.length !== itens.length) return atualizarCarrinho();
@@ -2676,6 +2775,7 @@ function _processarRespostaStoreData(freshData, apenasVisual = false, viaCanal =
         currentCatalogHash = String(freshData.catalogHash);
     }
 
+    if(!currentUser && freshData.campanhas)receberCampanhas(freshData.campanhas);
     if (typeof receberPrevias === 'function' && !apenasVisual) receberPrevias(freshData.previas,!!currentUser, true);
     if (freshData.unchanged === true) {
         return true;
@@ -3135,7 +3235,11 @@ function aguardarLogin(acao) {
         frame.onload = frame.acessoPronto = () => modal.classList.add('pronto');
         const destino = paginaInterna('assets/pages/auth.html');
         if (acao) destino.searchParams.set('action', acao);
-        frame.src = destino.href;
+        if(location.protocol==='file:'){
+            // O frame herda a origem. Nenhuma credencial ou parâmetro entra no HTML.
+            frame.srcdoc='<!doctype html><html lang="pt-BR"><meta charset="utf-8">'+
+                document.getElementById('acesso-admin-local').innerHTML+'</html>';
+        }else frame.src = destino.href;
         let ativa = true, tentativa = 0, recebida;
         const fechar = async dados => {
             if (!ativa) return;
@@ -3249,7 +3353,7 @@ document.addEventListener('DOMContentLoaded', async function() {
 async function concluirCargaLoja(carga, copia) {
     if (document.getElementById('site-header')) {
         window.ofertasCupons=currentUser && SkullSession.isVerified() && Array.isArray(carga?.ofertasCupons)
-            ? carga.ofertasCupons.map(o=>({...o,ate:Date.now()+o.validadeMs})) : [];
+            ? carga.ofertasCupons.map(o=>({...o,ate:o.ate||Date.now()+o.validadeMs})) : [];
         atualizarSeloCupom();
         conectarPedidos(carga);
         const loja = carga?.catalogUpdate;
@@ -3494,13 +3598,17 @@ function _getAppScrollTop() {
 
 function _scrollAppToTop(behavior = 'auto') {
     window.scrollTo({ top: 0, behavior });
-    lastScrollTop = 0;
+    mostrarCabecalhoLoja(0);
+    refreshMobileProductFocus();
+}
+
+function mostrarCabecalhoLoja(topo = _getAppScrollTop()) {
+    lastScrollTop = topo;
     const header = document.getElementById('site-header');
     if (header) {
         header.classList.remove('hide');
         header.classList.add('show');
     }
-    refreshMobileProductFocus();
 }
 
 let lastScrollTop = 0;
@@ -3884,7 +3992,37 @@ function checarProdutoCentral() { mobileProductFocus?.schedule(); }
 // INICIALIZAÇÃO DA APLICAÇÃO
 // =================================================================================
 
+function prepararAvisoMelhorias() {
+    const aviso = document.getElementById('aviso-melhorias');
+    const abrir = document.getElementById('abrir-aviso');
+    const data = document.getElementById('aviso-data');
+    let virada;
+    function atualizarData() {
+        clearTimeout(virada);
+        if (!aviso.open || document.hidden) return;
+        const hoje = new Date();
+        const dia = hoje.toLocaleDateString('pt-BR', {day:'2-digit', month:'2-digit', year:'numeric'});
+        data.dateTime = dia.split('/').reverse().join('-');
+        data.textContent = 'Hoje · ' + dia;
+        const amanha = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate()+1);
+        virada = setTimeout(atualizarData, amanha - hoje);
+    }
+    aviso.addEventListener('close', () => { if (!aviso.open) clearTimeout(virada); });
+    document.addEventListener('visibilitychange', atualizarData);
+    function exibir() {
+        if (aviso.open || document.querySelector('dialog[open]')) return;
+        aviso.showModal();
+        atualizarData();
+        aviso.querySelector('.aviso-leitura').scrollTop = 0;
+    }
+    abrir.addEventListener('click', exibir);
+    aviso.addEventListener('cancel', evento => evento.preventDefault());
+    document.getElementById('confirmar-aviso').addEventListener('click', () => aviso.close());
+    if (!sessionStorage.getItem('pagamentoAtual')) exibir();
+}
+
 function initializeAppUI() {
+    prepararAvisoMelhorias();
     if (typeof initUINavigation === 'function') initUINavigation();
     if (typeof handleHeaderVisibility === 'function') {
         window.addEventListener('scroll', handleHeaderVisibility, { passive: true });
@@ -3965,6 +4103,7 @@ function _escapeAttr(str) {
 // --- INÍCIO DA MODIFICAÇÃO: Textos mais convincentes e didáticos ---
 const filterExplanations = {
     legado: ['O que faz parte do legado?', 'A categoria ECHO reúne versões anteriores. Confira a versão e a compatibilidade com seu computador antes de escolher.'],
+    elite: ['O que inclui a assinatura avulsa?', 'Enquanto a assinatura estiver ativa, você tem preços Elite em produtos elegíveis e pode voltar a baixar suas compras após 24 horas. As licenças mantêm seus próprios prazos. A assinatura avulsa não inclui softwares.'],
     vip: ['Como funciona o acesso Elite?', 'Como Membro de Elite, você tem desconto em todos os softwares e pode economizar até 80% nos produtos da loja. Se quiser, use os softwares premium elegíveis da mesma linha sem precisar assinar cada um separadamente. Enquanto o acesso Elite estiver ativo, você também pode baixar novamente os produtos que comprou, mesmo após 24 horas. Cada licença mantém seu próprio prazo de uso.'],
     software: ['Como escolher um software?', 'Confira o sistema operacional exigido, a versão e as condições de licença nos detalhes do produto.'],
     especializado: ['Como escolher uma edição especializada?', 'A categoria DELTA reúne edições para áreas profissionais, como arquitetura. Compare a lista de programas da edição com as ferramentas e versões que você usa.'],
@@ -3998,7 +4137,8 @@ function atualizarPartesCard(card, modelo, anterior, atual) {
         imagem.alt = nova.alt;
         imagem.parentElement.setAttribute('aria-label',nova.parentElement.getAttribute('aria-label'));
     }
-    card.classList.toggle('vip-product', modelo.classList.contains('vip-product'));
+    for (const classe of ['vip-product','vip-subscription-card','software-card'])
+        card.classList.toggle(classe, modelo.classList.contains(classe));
     for (const attr of ['filtro','categoria']) {
         if (card.dataset[attr] !== modelo.dataset[attr]) card.dataset[attr] = modelo.dataset[attr];
     }
@@ -4058,7 +4198,7 @@ function sincronizarCards(grade, itens, compras = false) {
     let cursor = grade.firstElementChild;
     registros.forEach(({p, chave, card}, i) => {
         const acao = compras ? [!!p.downloadDisponivel, !!p.semArquivo, isDownloadBrowserSupported()].join()
-            : [!!currentUser, isVIP, ofertaFutura(p), isProductActionAvailable(p), precoFinalProduto(p, isVIP) === 0].join();
+            : [!!currentUser, isVIP, p.tipo, ofertaFutura(p), isProductActionAvailable(p), precoFinalProduto(p, isVIP) === 0].join();
         const assinatura = JSON.stringify([p.nome, p.versao, p.imagem, p.tempo, p.tipo, p.categoria, p.linha, p.validade, p.situacao, p.disponibilidade, acao, compras
             ? [p.dataCompra, p.categoria]
             : [isVIP, p.filtro, p.imagensAdicionais?.length, p.valorAvulso, p.valorPromocao, p.valorAssinante, p.temPromocao]]);
@@ -4141,7 +4281,9 @@ function filtrarCards(productGrid, estrutura = false) {
         const selo = card.querySelector('.produto-linha');
         if (selo) {
             const item = porCodigo.get(card.dataset.id);
-            const nome = item ? item[1] + ' · ' + (/^linha\s/i.test(item[2]) ? '' : 'Linha ') + item[2] : '';
+            const nome = card.classList.contains('vip-subscription-card')
+                ? (usoCategoria(item?.[3],item?.[1]) === 'vip' ? 'Elite + ' + (item?.[2] || 'Software') : 'Assinatura Elite')
+                : item ? [item[1],String(item[2]||'').replace(/^linha\s*[:\-]?\s+/i,'')].filter(Boolean).join(' - ') : '';
             if (selo.textContent !== nome) {
                 selo.querySelector('span').textContent = nome;
                 selo.title = nome;
@@ -4156,13 +4298,23 @@ function filtrarCards(productGrid, estrutura = false) {
         }
         if (matches) visibleCount++;
     }
+    if(typeof atualizarSeloCupom==='function')atualizarSeloCupom();
     const total = document.getElementById('total-catalogo');
     if (total) {
         const texto = visibleCount + (visibleCount === 1 ? ' produto' : ' produtos');
         if (total.textContent !== texto) total.textContent = texto;
     }
     const vazio = productGrid.querySelector('.filter-empty-placeholder');
-    if (vazio) vazio.style.display = visibleCount ? 'none' : 'flex';
+    if (vazio) {
+        vazio.style.display = visibleCount ? 'none' : 'flex';
+        if (!visibleCount) {
+            const ativo = document.querySelector('.usos-opcoes [aria-pressed="true"]');
+            vazio.textContent = ativo?.querySelector('em') ? 'Em breve. Esta categoria ainda não tem produtos à venda.' :
+                ativo?.dataset.filterKey === 'elite' ? 'Nenhum plano avulso disponível no momento.' :
+                ativo?.dataset.filterKey === 'vip' ? 'Nenhum pacote com software disponível no momento.' :
+                'Nenhum produto encontrado com os critérios selecionados.';
+        }
+    }
     if (estrutura && typeof refreshMobileProductFocus === 'function') refreshMobileProductFocus();
 }
 
@@ -4178,6 +4330,7 @@ function criarProductCard(produto, index = 0) {
         productCard.classList.add('vip-subscription-card');
     }
 
+    if (produto.tipo === 'SOFTWARES') productCard.classList.add('software-card');
     productCard.dataset.id = produto.code;
     productCard.dataset.filtro = Array.isArray(produto.filtro) ? produto.filtro.join(',') : '';
 
@@ -4236,6 +4389,7 @@ function criarProductCard(produto, index = 0) {
         ? '<div class="faixa-entrega aviso-lancamento"><i class="fas fa-clock" aria-hidden="true"></i>Em breve</div>'
         : '<div class="faixa-entrega" title="Após a confirmação do pagamento ou do resgate"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2 3 14h8l-1 8 11-12h-8z"/></svg>Entrega imediata</div>';
     productCard.innerHTML = `
+        <div class="faixa-cupom" hidden></div>
         ${entrega}
         <div class="product-img-container" tabindex="0" role="button" aria-label="Ver galeria de ${_escapeAttr(produto.nome)}">
             <img alt="${_escapeAttr(produto.nome)}" class="product-img" ${imgPriorityAttrs} data-original="${_escapeAttr(imagemOriginal)}" onerror="handleImageFallback(this,this.dataset.original)">
@@ -4246,6 +4400,7 @@ function criarProductCard(produto, index = 0) {
         <div class="product-info">
             <h3 class="product-title">${nomeProduto}</h3>
             ${versaoProduto ? `<div class="product-version">${versaoProduto}</div>` : ''}
+            <div class="espaco-preco" aria-hidden="true"></div>
             <div class="product-price-container">${displayPreco}</div>
             <div class="product-buttons">${botoesHTML}</div>
         </div>
@@ -4433,12 +4588,13 @@ function initFilters() {
         pill.classList.add('active');
         
         filtrarCards(document.getElementById('product-grid'));
-        if (pill.dataset.filterKey !== 'todos') carregarClassificacaoLoja({reutilizar:true});
+        const apenasInformacoes = pill.hasAttribute('data-sem-oferta');
+        if (!apenasInformacoes && pill.dataset.filterKey !== 'todos') carregarClassificacaoLoja({reutilizar:true});
         // A grade menor pode limitar a rolagem. Não interpretar esse ajuste
         // de layout como um gesto do usuário para reabrir o cabeçalho.
         if (_getAppScrollTop() !== topo) window.scrollTo({top:topo,behavior:'instant'});
         lastScrollTop = _getAppScrollTop();
-        solicitarAtualizacaoPublica();
+        if (!apenasInformacoes) solicitarAtualizacaoPublica();
     });
 }
 
@@ -4618,18 +4774,19 @@ const classificacaoLoja = { linhas: [], escolhas: [], revisao: '', iniciado: fal
 // A classificação publicada orienta a vitrine sem modificar o Filtro comercial.
 const publicoCategoria = new Map([
     ['ALPHA','3'], ['BRAVO','1'], ['CHARLIE','2'], ['DELTA','4'],
-    ['VIP_COM_SOFTWARES','vip'], ['ECHO','legado'], ['SOFTWARES','software']
+    ['VIP_COM_SOFTWARES','vip'], ['VIP','elite'], ['ECHO','legado'], ['SOFTWARES','software']
 ]);
 const rotulosUso = {
     '1':'Gamers', '2':'Escritórios', '3':'Uso doméstico', '4':'Arquitetura',
-    vip:'Elite', legado:'Legado', software:'Softwares', especializado:'Especializado'
+    vip:'Softwares Exclusivos + Benefícios Elite', elite:'Benefícios Elite', legado:'Legado', software:'Softwares', especializado:'Especializado'
 };
 
 const categoriasPorUso = new Map([...publicoCategoria].map(([cat,key]) => [key,cat]));
 const ordemFiltros = new Intl.Collator('pt-BR',{sensitivity:'base',numeric:true});
 // Somente nomes e disponibilidade. Prévias nunca integram a lista de ofertas.
 function usoCategoria(tipo,cat){
-    if (['VIP','VIP_COM_SOFTWARES'].includes(tipo)) return 'vip';
+    if (tipo === 'VIP_COM_SOFTWARES' || cat?.toUpperCase() === 'VIP_COM_SOFTWARES') return 'vip';
+    if (tipo === 'VIP') return 'elite';
     if (!cat) return;
     return publicoCategoria.get(cat.trim().toUpperCase()) || JSON.stringify([tipo,cat]);
 }
@@ -4653,6 +4810,9 @@ function receberPrevias(dados,privado,atualizar=false) {
     const grade=document.getElementById('product-grid');
     if (atualizar && estado.iniciado && grade) filtrarCards(grade);
 }
+function familiaOferta(code) {
+    return String(code).replace(/__tempo_(?:\d+[dma]|v)$/,'');
+}
 function opcoesCatalogo() {
     const estado = classificacaoLoja;
     const porCodigo = new Map(estado.linhas.map(item => [item[0],item]));
@@ -4668,11 +4828,11 @@ function opcoesCatalogo() {
             porCodigo.set(id,[id,p.categoria,p.linha || '',p.tipo,antigo?.[4] || '',antigo?.[5] || '']);
         }
         const item = porCodigo.get(id);
-        const publico = usoCategoria(item?.[3],item?.[1]);
-        if (publico && !categorias.has(publico)) categorias.set(publico,item[1]);
+        const publico = usoCategoria(p.tipo || item?.[3],p.categoria || item?.[1]);
+        if (publico && !categorias.has(publico)) categorias.set(publico,p.categoria || item?.[1]);
 
         // PRODUTOS!D (Filtro) existe somente para compatibilidade com ECHO / Legada.
-        const legado = publico === 'legado' && /^legad[ao]s?$/i.test(item[2].trim());
+        const legado = publico === 'legado' && /^legad[ao]s?$/i.test((item?.[2] || '').trim());
         const chaves = publico ? [publico] : [];
         if (legado && Array.isArray(p.filtro)) chaves.push(...p.filtro.map(String));
         usos.set(id,chaves);
@@ -4702,7 +4862,10 @@ function opcoesCatalogo() {
             icone.className='fas fa-layer-group';
             icone.setAttribute('aria-hidden','true');
             b.append(icone);
-            grupo.append(b);
+            const [tipo] = JSON.parse(key);
+            const setor = tipo === 'SOFTWARES' ? '.softwares-opcoes' :
+                tipo === 'SISTEMAS OPERACIONAIS' ? '.categorias-base' : '.outras-opcoes';
+            grupo.querySelector(setor).append(b);
         }
     }
     // Um catálogo antigo pode trazer os cards antes da classificação.
@@ -4716,8 +4879,9 @@ function opcoesCatalogo() {
     for (const botao of botoes) {
         const chave = botao.dataset.filterKey;
         if (chave === 'todos') continue;
+        const assinatura = chave === 'vip' || chave === 'elite';
         if (aguardando) {
-            botao.hidden = !categoriasPorUso.has(chave) || chave === 'vip';
+            botao.hidden = !categoriasPorUso.has(chave) || assinatura;
             botao.disabled = false;
             botao.querySelector('em')?.remove();
             delete botao.dataset.rotulo;
@@ -4727,18 +4891,23 @@ function opcoesCatalogo() {
         // Uma oferta ECHO pode atender ao uso antes do lançamento da linha própria.
         const futura=futuras.has(chave) && !ids.some(id=>ativos.has(id) && atende(id,chave));
         const disponivel=ids.some(id=>atende(id,chave));
-        botao.hidden = !futura && (!disponivel || (chave==='legado' && ids.every(id=>atende(id,chave))));
-        botao.disabled = !disponivel;
-        if ((botao.hidden || botao.disabled) && chave === finalidade) {
+        // Uma prévia abre as informações da linha, sem criar oferta ou habilitar compra.
+        botao.hidden = assinatura ? !currentUser :
+            !futura && (!disponivel || (chave==='legado' && ids.every(id=>atende(id,chave))));
+        botao.disabled = false;
+        botao.toggleAttribute('data-sem-oferta', !disponivel);
+        if (botao.hidden && chave === finalidade) {
             finalidade = 'todos';
             estado.escolhas = [];
         }
         if (botao.hidden) continue;
         const titulo = rotulosUso[chave] || categorias.get(chave);
         const categoria = categorias.get(chave);
-        const legenda = !rotulosUso[chave] || chave === 'software' || chave === 'vip' ? '' : categoria;
+        const legenda = !rotulosUso[chave] || chave === 'software' || assinatura ? '' : categoria;
         const linhasFuturas=previas.filter(p=>usoCategoria(p[0],p[1])===chave && p[2]);
-        const detalhe=futura ? linhasFuturas.map(p=>p[2]).join(' · ') : '';
+        const detalhe=chave==='vip' ? 'Assinatura da plataforma inclusa' :
+            chave==='elite' ? 'Só assinatura, sem softwares' :
+            futura ? linhasFuturas.map(p=>p[2]).join(' · ') : '';
         const rotulo = titulo + legenda + detalhe + (futura ? ' • Em breve' : '');
         if (botao.dataset.rotulo !== rotulo) {
             botao.dataset.rotulo = rotulo;
@@ -4764,6 +4933,17 @@ function opcoesCatalogo() {
         if (filterExplanations[chave]) disponiveis.push([titulo,legenda,botao.querySelector('i').className,chave]);
     }
     if (grupo) {
+        const elite = grupo.querySelector('.elite-opcoes');
+        if (elite) elite.hidden = aguardando || !currentUser;
+        // Contar cada família uma vez, mesmo quando ECHO atende a vários usos.
+        for (const setor of grupo.querySelectorAll('.setor-loja')) {
+            const chaves = new Set([...setor.querySelectorAll('button')].map(b=>b.dataset.filterKey));
+            const familias = new Set();
+            for (const [id,[principal]] of usos) if (chaves.has(principal)) familias.add(familiaOferta(id));
+            const total = setor.querySelector('.setor-titulo small');
+            const texto = aguardando ? '' : familias.size + (familias.size===1?' produto':' produtos');
+            if (total.textContent !== texto) total.textContent = texto;
+        }
         if (aguardando) grupo.setAttribute('aria-busy','true');
         else grupo.removeAttribute('aria-busy');
     }
@@ -4795,6 +4975,11 @@ function opcoesCatalogo() {
     const filtrando = finalidade !== 'todos';
     const painel = document.getElementById('painel-linhas');
     painel.hidden = !filtrando;
+    const resumo = document.getElementById('resumo-elite');
+    resumo.hidden = finalidade !== 'vip' && finalidade !== 'elite';
+    if (!resumo.hidden) resumo.textContent = finalidade === 'vip'
+        ? 'A assinatura Elite já está incluída no pacote pelo período escolhido.'
+        : 'A assinatura avulsa dá acesso a preços Elite e permite baixar suas compras após 24 horas, sem incluir licenças de software.';
     for (const botao of botoes) {
         const ativo = filtrando && botao.dataset.filterKey === finalidade;
         botao.classList.toggle('active', ativo);
@@ -4984,7 +5169,7 @@ function organizarOfertas(grade, aceita, classificacao) {
     const normal = v => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
     const cards = new Map([...grade.querySelectorAll('.product-card')].map(c => [c.dataset.id,c]));
     const familias = new Map(), visiveis = new Set();
-    const base = p => String(p.code).replace(/__tempo_(?:\d+[dma]|v)$/,'');
+    const base = p => familiaOferta(p.code);
     const precos = p => {
         if (!currentUser || ofertaFutura(p)) return Infinity;
         const valor = precoFinalProduto(p,isVIP);

@@ -87,10 +87,10 @@
             } catch (e) {}
         })();
     </script>
-    <link rel="stylesheet" href="./assets/css/store.305f08d2.css">
+    <link rel="stylesheet" href="./assets/css/store.07c1771d.css">
     <link rel="stylesheet" href="./assets/css/payment.a48f899a.css">
-    <script src="./assets/js/store.74cad847.js" defer></script>
-    <script src="./assets/js/payment.a6126c8c.js" defer></script>
+    <script src="./assets/js/store.4dfe577f.js" defer></script>
+    <script src="./assets/js/payment.b0b925ef.js" defer></script>
     
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&family=Orbitron:wght@400;500;600;700;800;900&family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.onload=null;this.media='all'">
     <link rel="stylesheet" media="print" onload="this.onload=null;this.media='all'" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
@@ -136,7 +136,7 @@
             display: block;
         }
     </style>
-<meta name="skull-revision" content="1798057590276"><meta name="skull-built-at" content="2026-12-23T20:26:30.304Z"></head>
+<meta name="skull-revision" content="1798122948899"><meta name="skull-built-at" content="2026-12-24T14:35:48.932Z"></head>
 <body class="ui-loading">
     <script>
         (function() {
@@ -226,6 +226,7 @@
             
             <div class="tab-content active" id="loja">
                 <div class="guias-loja">
+                <button type="button" id="abrir-aviso" aria-label="Aviso sobre melhorias na plataforma" aria-haspopup="dialog" aria-controls="aviso-melhorias" title="Aviso sobre melhorias"><span aria-hidden="true">!</span></button>
                 <div id="filter-guide-main" class="filter-guide collapsed">
                     <div class="filter-guide-header">
                          <h3><i class="fas fa-book-reader"></i> Guia rápido</h3>
@@ -264,15 +265,29 @@
                         <span id="total-catalogo" role="status">Carregando…</span>
                     </div>
                     <div class="usos-opcoes" aria-busy="true" role="group" aria-label="Categorias por uso">
-                        <button type="button" aria-pressed="false" class="filter-pill" data-filter-key="3"><i class="fas fa-house" aria-hidden="true"></i><span><small>ALPHA</small> Uso doméstico</span></button>
-                        <button type="button" aria-pressed="false" class="filter-pill" data-filter-key="1"><i class="fas fa-gamepad" aria-hidden="true"></i><span><small>BRAVO</small> Gamers</span></button>
-                        <button type="button" aria-pressed="false" class="filter-pill" data-filter-key="2"><i class="fas fa-briefcase" aria-hidden="true"></i><span><small>CHARLIE</small> Escritórios</span></button>
-                        <button type="button" aria-pressed="false" class="filter-pill" data-filter-key="4"><i class="fas fa-drafting-compass" aria-hidden="true"></i><span><small>DELTA</small> Arquitetura</span></button>
-                        <button type="button" aria-pressed="false" class="filter-pill" data-filter-key="legado"><i class="fas fa-box-archive" aria-hidden="true"></i><span><small>ECHO</small> Legado</span></button>
-                        <button type="button" aria-pressed="false" class="filter-pill" data-filter-key="software"><i class="fas fa-cubes" aria-hidden="true"></i><span>Softwares</span></button>
-                        <button type="button" hidden class="filter-pill" data-filter-key="vip"><i class="fas fa-crown" aria-hidden="true"></i>Elite</button>
+                        <div class="setor-loja categorias-base" role="group" aria-label="Sistemas Operacionais">
+                            <div class="setor-titulo"><i class="fab fa-windows" aria-hidden="true"></i><strong>Sistemas Operacionais</strong><small></small></div>
+                            <button type="button" aria-pressed="false" class="filter-pill" data-filter-key="3"><i class="fas fa-house" aria-hidden="true"></i><span><small>ALPHA</small> Uso doméstico</span></button>
+                            <button type="button" aria-pressed="false" class="filter-pill" data-filter-key="1"><i class="fas fa-gamepad" aria-hidden="true"></i><span><small>BRAVO</small> Gamers</span></button>
+                            <button type="button" aria-pressed="false" class="filter-pill" data-filter-key="2"><i class="fas fa-briefcase" aria-hidden="true"></i><span><small>CHARLIE</small> Escritórios</span></button>
+                            <button type="button" aria-pressed="false" class="filter-pill" data-filter-key="4"><i class="fas fa-drafting-compass" aria-hidden="true"></i><span><small>DELTA</small> Arquitetura</span></button>
+                            <button type="button" aria-pressed="false" class="filter-pill" data-filter-key="legado"><i class="fas fa-box-archive" aria-hidden="true"></i><span><small>ECHO</small> Legado</span></button>
+                        </div>
+                        <div class="setor-loja softwares-opcoes" role="group" aria-label="Softwares Premium">
+                            <div class="setor-titulo"><i class="fas fa-laptop-code" aria-hidden="true"></i><strong>Softwares Premium</strong><small></small></div>
+                            <button type="button" aria-pressed="false" class="filter-pill" data-filter-key="software"><i class="fas fa-cubes" aria-hidden="true"></i><span>Softwares</span></button>
+                        </div>
+                        <div class="setor-loja elite-opcoes" hidden role="group" aria-label="Assinatura da plataforma">
+                            <div class="setor-titulo"><i class="fas fa-crown" aria-hidden="true"></i><strong>Assinatura Elite</strong><small></small></div>
+                            <button type="button" hidden aria-pressed="false" class="filter-pill" data-filter-key="vip"><i class="fas fa-cubes" aria-hidden="true"></i></button>
+                            <button type="button" hidden aria-pressed="false" class="filter-pill" data-filter-key="elite"><i class="fas fa-crown" aria-hidden="true"></i></button>
+                        </div>
+                        <div class="setor-loja outras-opcoes" role="group" aria-label="Outras categorias">
+                            <div class="setor-titulo"><i class="fas fa-layer-group" aria-hidden="true"></i><strong>Outras categorias</strong><small></small></div>
+                        </div>
                     </div>
                     <div id="painel-linhas" hidden>
+                        <p id="resumo-elite" hidden></p>
                         <div id="caminho-catalogo" aria-label="Linhas da categoria" role="group" hidden></div>
                     <div class="perguntas-loja">
                         <details id="filter-explanation-container" hidden>
@@ -287,6 +302,7 @@
                     </div>
                 </section>
 
+                <button id="ganho-carrinho" type="button" hidden aria-live="polite"></button>
                 <div class="product-grid" id="product-grid">
                     <div class="product-grid-loader">
                         <div class="spinner spinner-md"></div>
@@ -433,6 +449,22 @@
         </div>
     </div>
 
+    <dialog id="aviso-melhorias" class="product-detail-content" aria-labelledby="aviso-titulo" aria-describedby="aviso-texto">
+        <div class="aviso-leitura" tabindex="0">
+            <div class="modal-header">
+                <span aria-hidden="true">!</span>
+                <h2 id="aviso-titulo">Estamos evoluindo para você!</h2>
+                <time id="aviso-data"></time>
+            </div>
+            <div id="aviso-texto">
+                <p>Nossa plataforma está passando por melhorias de interface para proporcionar uma experiência cada vez mais intuitiva, moderna e agradável.</p>
+                <p><strong>Fique tranquilo!</strong> Seu histórico, suas informações e todas as suas atividades permanecem integralmente preservados. Os sistemas de pagamento e aquisição de produtos continuam funcionando normalmente, sem qualquer interrupção.</p>
+                <p>Agradecemos sua compreensão e confiança. Estamos trabalhando continuamente para oferecer a você a melhor experiência possível.</p>
+            </div>
+        </div>
+        <div class="aviso-rodape"><button type="button" autofocus id="confirmar-aviso">OK, ENTENDI</button></div>
+    </dialog>
+
     <a href="https://t.me/+c8ORQJLsTFQyY2Fh" target="_blank" rel="noopener" id="telegram-fab" aria-label="Suporte via Telegram">
         <svg width="55%" height="55%" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M2.1 10.6 21 3.2c.8-.3 1.3.1 1.1 1.1l-3.3 15.4c-.2 1-.7 1.3-1.6.7l-5.3-4-2.6 2.5c-.3.3-.5.5-1 .5l.4-5.5 10.1-9c.4-.4-.1-.5-.5-.2L5.8 12.6l-3.6-1.1c-.8-.2-.8-.6-.1-.9Z"/></svg>
     </a>
@@ -449,5 +481,39 @@
         <p class="copyright">© 2027 Chris Skull Dev. Todos os direitos reservados.</p>
     </footer>
 
+    
+    <template id="acesso-admin-local">
+        <link rel="stylesheet" href="./assets/css/auth.45b45cdd.css">
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap">
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
+        <a href="#" id="back-to-store-btn" aria-label="Voltar para a loja">←</a>
+        <main class="container">
+            <section id="login-container" class="auth-section">
+                <div class="auth-box">
+                    <div class="logo-container"><i class="fas fa-bolt glow-icon"></i></div>
+                    <h2>Acesso local</h2>
+                    <p class="auth-description">Entre com sua conta de administrador ativa.</p>
+                    <div class="input-container">
+                        <i class="fas fa-envelope"></i>
+                        <input id="login-email" type="text" placeholder="E-mail ou CPF" required autocomplete="username">
+                    </div>
+                    <div class="input-container">
+                        <i class="fas fa-lock"></i>
+                        <input id="login-password" type="password" placeholder="Sua senha" required autocomplete="current-password">
+                        <i class="fas fa-eye toggle-password" id="toggle-login-password"></i>
+                    </div>
+                    <div class="remember-me-container">
+                        <input type="checkbox" id="remember-me" checked>
+                        <label for="remember-me">Lembrar e-mail ou CPF</label>
+                    </div>
+                    <button id="login-btn" onclick="login()" disabled class="cta-button primary-btn desabilitado">
+                        <span>Entrar</span><div class="spinner"></div>
+                    </button>
+                    <p class="auth-description" style="margin:16px 0 0;font-size:.76rem">Se o navegador bloquear o acesso, use <strong>ABRIR_LOCAL.bat</strong>.</p>
+                </div>
+            </section>
+        </main>
+        <script src="./assets/js/auth.3755e39f.js"></script>
+    </template>
 </body>
 </html>
