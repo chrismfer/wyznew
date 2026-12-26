@@ -2155,6 +2155,7 @@ window.addEventListener('pageshow',e=>{if(e.persisted)atualizarSeloCupom()});
 
 function resetPrivateInterface() {
     document.getElementById('perfil')?.close();
+    document.getElementById('perfil-pendente')?.remove();
     window.ofertasCupons=[];
     clearTimeout(prazoSeloCupom);
     queueMicrotask(atualizarSeloCupom);
@@ -2502,6 +2503,7 @@ function mostrarNotificacao(mensagem, tipo) {
             }
         }, SkullMotion.getDuration());
     }, 3000);
+    return notificacao;
 }
 
 async function redirectToLogin() {
@@ -3620,9 +3622,34 @@ function iniciarPerfil(){
     const msg=document.getElementById('perfil-mensagem'),salvar=form.querySelector('button');
     const fechar=document.getElementById('perfil-fechar'),seguranca=document.getElementById('perfil-seguranca');
     const chaves=['nome','telefone','instagram','facebook'];
-    let original=null,versao='',sessao=null,rodada=0,gravando=false;
+    let original=null,versao='',sessao=null,rodada=0,gravando=false,ultimaNotificacao=null;
     const vigente=n=>n===rodada&&dialog.open&&sessao===SkullSession.current()?.sessionToken;
     const enviar=(action,params={})=>fetchAPI(scriptURL,{body:new URLSearchParams({action,...params})});
+    // Contatos não afetam autenticação ou preço. A loja segue disponível durante o único POST.
+    async function salvarContatos(dados){
+        const token=sessao,geracao=SkullSession.generation();
+        const mesmaConta=()=>geracao===SkullSession.generation()&&token===SkullSession.current()?.sessionToken;
+        const aviso=document.createElement('div');
+        aviso.id='perfil-pendente';
+        aviso.setAttribute('role','status');
+        aviso.textContent='Salvando contatos…';
+        document.body.appendChild(aviso);
+        const params={dados:JSON.stringify(dados),revisao:versao};
+        dialog.close();
+        const falha='Não foi possível confirmar. Reabra Meu perfil para conferir.';
+        try{
+            const r=await enviar('salvarPerfil',params);
+            if(!mesmaConta())return;
+            if(!r.sucesso||!r.perfil||!r.revisaoPerfil){
+                mostrarNotificacao(r.mensagem||falha,'erro');
+                return;
+            }
+            SkullSession.guardarPerfil(r);
+            ultimaNotificacao=mostrarNotificacao('Contatos salvos.','sucesso');
+        }catch{
+            if(mesmaConta())mostrarNotificacao(falha,'erro');
+        }finally{aviso.remove()}
+    }
     function atualizar(){
         const confirmar=(!original?.cpfCadastrado&&!!campos.cpf.value)||seguranca.open;
         for(const rede of ['instagram','facebook']){
@@ -3668,6 +3695,7 @@ function iniciarPerfil(){
     async function abrir(){
         const conta=SkullSession.current();
         if(!conta||conta.email!==currentUser||dialog.open)return;
+        if(document.getElementById('perfil-pendente')){closeMenuLateral();return}
         limpar();closeMenuLateral();
         const n=rodada;sessao=conta.sessionToken;
         document.getElementById('perfil-email').textContent=conta.email;
@@ -3704,7 +3732,10 @@ function iniciarPerfil(){
             if(campos.novaSenha.value!==campos.confirmacao.value){msg.textContent='As senhas não coincidem.';campos.confirmacao.focus();return}
             dados.novaSenha=campos.novaSenha.value;
         }
+        if(!Object.keys(dados).length)return;
+        ultimaNotificacao?.remove();ultimaNotificacao=null;
         SkullSession.guardarPerfil(null);
+        if(Object.keys(dados).every(k=>['telefone','instagram','facebook'].includes(k)))return salvarContatos(dados);
         gravando=true;salvar.disabled=true;fechar.disabled=true;conteudo.inert=true;msg.textContent='Salvando…';
         try{
             const r=await enviar('salvarPerfil',{dados:JSON.stringify(dados),revisao:versao,
@@ -3717,7 +3748,7 @@ function iniciarPerfil(){
             SkullSession.accept({...SkullSession.current(),nome:r.nome});
             SkullSession.guardarPerfil(r);
             updateUserInterface();
-            mostrarNotificacao('Perfil atualizado.','sucesso');
+            ultimaNotificacao=mostrarNotificacao('Perfil atualizado.','sucesso');
         }catch{if(vigente(n))msg.textContent='Não foi possível confirmar. Reabra o perfil para conferir.'}
         finally{if(vigente(n)){gravando=false;conteudo.inert=false;fechar.disabled=false;atualizar()}}
     };
