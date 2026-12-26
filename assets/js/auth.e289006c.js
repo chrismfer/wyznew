@@ -386,9 +386,9 @@ const SkullSession = (() => {
     function guardarPerfil(data){
         perfilRecente=null;
         if(!verified||!data?.perfil||!data.revisaoPerfil)return;
-        const {nome,cpfCadastrado,telefone,instagram,facebook}=data.perfil;
-        if(typeof cpfCadastrado!=='boolean'||![nome,telefone,instagram,facebook].every(v=>typeof v==='string'))return;
-        perfilRecente={ate:Date.now()+90000,perfil:{nome,cpfCadastrado,telefone,instagram,facebook},revisao:data.revisaoPerfil};
+        const {nome,cpf,cpfCadastrado,telefone,instagram,facebook}=data.perfil;
+        if(typeof cpfCadastrado!=='boolean'||![nome,cpf,telefone,instagram,facebook].every(v=>typeof v==='string'))return;
+        perfilRecente={ate:Date.now()+90000,perfil:{nome,cpf,cpfCadastrado,telefone,instagram,facebook},revisao:data.revisaoPerfil};
     }
     function lerPerfil(){
         if(!isVerified()||Date.now()>=perfilRecente?.ate)perfilRecente=null;

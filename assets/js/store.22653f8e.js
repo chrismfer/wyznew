@@ -386,9 +386,9 @@ const SkullSession = (() => {
     function guardarPerfil(data){
         perfilRecente=null;
         if(!verified||!data?.perfil||!data.revisaoPerfil)return;
-        const {nome,cpfCadastrado,telefone,instagram,facebook}=data.perfil;
-        if(typeof cpfCadastrado!=='boolean'||![nome,telefone,instagram,facebook].every(v=>typeof v==='string'))return;
-        perfilRecente={ate:Date.now()+90000,perfil:{nome,cpfCadastrado,telefone,instagram,facebook},revisao:data.revisaoPerfil};
+        const {nome,cpf,cpfCadastrado,telefone,instagram,facebook}=data.perfil;
+        if(typeof cpfCadastrado!=='boolean'||![nome,cpf,telefone,instagram,facebook].every(v=>typeof v==='string'))return;
+        perfilRecente={ate:Date.now()+90000,perfil:{nome,cpf,cpfCadastrado,telefone,instagram,facebook},revisao:data.revisaoPerfil};
     }
     function lerPerfil(){
         if(!isVerified()||Date.now()>=perfilRecente?.ate)perfilRecente=null;
@@ -3597,6 +3597,22 @@ function updateUserInterface(preview = null) {
     if (storeContainer) storeContainer.style.display = 'flex';
 }
 
+function linkSocialPerfil_(rede,valor){
+  if(!valor)return '';
+  if(valor.length>512)return null;
+  const m=/^https:\/\/(?:(www|m)\.)?(instagram|facebook)\.com\/([a-z0-9._-]+)\/?(?:\?([a-z0-9_=&.%+-]+))?$/i.exec(valor);
+  if(!m||m[2].toLowerCase()!==rede)return null;
+  const insta=rede==='instagram',nome=m[3],base='https://www.'+rede+'.com/';
+  if(insta&&m[1]?.toLowerCase()==='m')return null;
+  if(!insta&&nome==='profile.php'){
+    const id=/^id=([1-9]\d{0,19})(?:&|$)/.exec(m[4]||'');
+    return id?base+'profile.php?id='+id[1]:null;
+  }
+  if(/^(?:p|reels?|stories|explore|accounts|direct|tv|share|groups|watch|marketplace|login|help|events|photos|videos|pages|friends|settings)$/i.test(nome)||
+     /\.php$|^\.|\.$|\.\./i.test(nome))return null;
+  if(!(insta?/^[\w.]{1,30}$/:/^[a-z0-9.]{1,80}$/i).test(nome))return null;
+  return base+nome;
+}
 function iniciarPerfil(){
     const dialog=document.getElementById('perfil');
     if(!dialog)return;
@@ -3608,7 +3624,12 @@ function iniciarPerfil(){
     const vigente=n=>n===rodada&&dialog.open&&sessao===SkullSession.current()?.sessionToken;
     const enviar=(action,params={})=>fetchAPI(scriptURL,{body:new URLSearchParams({action,...params})});
     function atualizar(){
-        const confirmar=!!campos.cpf.value||seguranca.open;
+        const confirmar=(!original?.cpfCadastrado&&!!campos.cpf.value)||seguranca.open;
+        for(const rede of ['instagram','facebook']){
+            const campo=campos[rede];
+            const invalido=linkSocialPerfil_(rede,campo.value.trim())===null;
+            campo.setCustomValidity(invalido?'Cole o link HTTPS do seu perfil no '+rede+'.':'');
+        }
         document.getElementById('perfil-validar').hidden=!confirmar;
         campos.senhaAtual.required=confirmar;
         if(!confirmar)campos.senhaAtual.value='';
@@ -3628,7 +3649,19 @@ function iniciarPerfil(){
     dialog.addEventListener('cancel',e=>{if(gravando)e.preventDefault()});
     fechar.onclick=()=>dialog.close();
     seguranca.ontoggle=()=>{atualizar();if(seguranca.open)campos.novaSenha.focus()};
+    campos.telefone.onpaste=e=>{
+        if(!e.clipboardData)return;
+        e.preventDefault();
+        const campo=campos.telefone;
+        const v=e.clipboardData.getData('text').replace(/\D/g,'').replace(/^55(?=\d{10,11}$)/,'');
+        if(!v||campo.value.length+v.length-(campo.selectionEnd-campo.selectionStart)>11){
+            msg.textContent='Cole o WhatsApp com DDD, com 10 ou 11 dígitos.';return;
+        }
+        campo.setRangeText(v,campo.selectionStart,campo.selectionEnd,'end');
+        campo.dispatchEvent(new Event('input',{bubbles:true}));
+    };
     form.oninput=e=>{
+        if(e.target===campos.telefone)campos.telefone.value=campos.telefone.value.replace(/\D/g,'').slice(0,11);
         if(e.target===campos.cpf)campos.cpf.value=SkullIdentity.formatarCPF(campos.cpf.value);
         msg.textContent='';atualizar();
     };
@@ -3647,7 +3680,8 @@ function iniciarPerfil(){
             if(!r.sucesso||!r.perfil||!r.revisao){msg.textContent=r.mensagem||'Não foi possível abrir o perfil.';return}
             original=r.perfil;versao=r.revisao;
             for(const k of chaves)campos[k].value=original[k];
-            campos.cpf.disabled=original.cpfCadastrado;
+            campos.cpf.value=original.cpfCadastrado?original.cpf||'':'';
+            campos.cpf.readOnly=campos.cpf.disabled=original.cpfCadastrado;
             campos.cpf.required=!original.cpfCadastrado;
             campos.cpf.placeholder=original.cpfCadastrado?'CPF cadastrado':'000.000.000-00';
             document.getElementById('perfil-cpf-info').textContent=original.cpfCadastrado?
