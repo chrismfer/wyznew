@@ -2139,6 +2139,7 @@ document.addEventListener('visibilitychange',()=>{
 window.addEventListener('pageshow',e=>{if(e.persisted)atualizarSeloCupom()});
 
 function resetPrivateInterface() {
+    document.getElementById('perfil')?.close();
     window.ofertasCupons=[];
     clearTimeout(prazoSeloCupom);
     queueMicrotask(atualizarSeloCupom);
@@ -3581,6 +3582,94 @@ function updateUserInterface(preview = null) {
     if (storeContainer) storeContainer.style.display = 'flex';
 }
 
+function iniciarPerfil(){
+    const dialog=document.getElementById('perfil');
+    if(!dialog)return;
+    const form=dialog.querySelector('form'),campos=form.elements,conteudo=document.getElementById('perfil-conteudo');
+    const msg=document.getElementById('perfil-mensagem'),salvar=form.querySelector('button');
+    const fechar=document.getElementById('perfil-fechar'),seguranca=document.getElementById('perfil-seguranca');
+    const chaves=['nome','telefone','instagram','facebook'];
+    let original=null,versao='',sessao=null,rodada=0,gravando=false;
+    const vigente=n=>n===rodada&&dialog.open&&sessao===SkullSession.current()?.sessionToken;
+    const enviar=(action,params={})=>fetchAPI(scriptURL,{body:new URLSearchParams({action,...params})});
+    function atualizar(){
+        const confirmar=!!campos.cpf.value||seguranca.open;
+        document.getElementById('perfil-validar').hidden=!confirmar;
+        campos.senhaAtual.required=confirmar;
+        if(!confirmar)campos.senhaAtual.value='';
+        for(const k of ['novaSenha','confirmacao']){
+            campos[k].required=seguranca.open;
+            if(!seguranca.open)campos[k].value='';
+        }
+        salvar.disabled=gravando||!original||!(confirmar||chaves.some(k=>campos[k].value!==original[k]));
+    }
+    function limpar(){
+        rodada++;original=null;sessao=null;versao='';gravando=false;
+        form.reset();seguranca.open=false;conteudo.hidden=true;conteudo.inert=false;
+        fechar.disabled=false;msg.textContent='';salvar.disabled=true;
+        document.getElementById('perfil-email').textContent='';
+    }
+    dialog.addEventListener('close',()=>{if(!dialog.open)limpar()});
+    dialog.addEventListener('cancel',e=>{if(gravando)e.preventDefault()});
+    fechar.onclick=()=>dialog.close();
+    seguranca.ontoggle=()=>{atualizar();if(seguranca.open)campos.novaSenha.focus()};
+    form.oninput=e=>{
+        if(e.target===campos.cpf)campos.cpf.value=SkullIdentity.formatarCPF(campos.cpf.value);
+        msg.textContent='';atualizar();
+    };
+    async function abrir(){
+        const conta=SkullSession.current();
+        if(!conta||conta.email!==currentUser||dialog.open)return;
+        limpar();closeMenuLateral();
+        const n=rodada;sessao=conta.sessionToken;
+        document.getElementById('perfil-email').textContent=conta.email;
+        msg.textContent='Carregando cadastro…';dialog.showModal();
+        try{
+            const r=await enviar('obterPerfil');
+            if(!vigente(n))return;
+            if(!r.sucesso||!r.perfil||!r.revisao){msg.textContent=r.mensagem||'Não foi possível abrir o perfil.';return}
+            original=r.perfil;versao=r.revisao;
+            for(const k of chaves)campos[k].value=original[k];
+            campos.cpf.disabled=original.cpfCadastrado;
+            campos.cpf.required=!original.cpfCadastrado;
+            campos.cpf.placeholder=original.cpfCadastrado?'CPF cadastrado':'000.000.000-00';
+            document.getElementById('perfil-cpf-info').textContent=original.cpfCadastrado?
+                'CPF vinculado e protegido contra edição.':'Informe o CPF para salvar. Depois de cadastrado, ele não poderá ser alterado.';
+            msg.textContent='';conteudo.hidden=false;conteudo.scrollTop=0;atualizar();
+        }catch{if(vigente(n))msg.textContent='Falha de conexão. Feche e reabra o perfil.'}
+    }
+    for(const b of document.querySelectorAll('button.header-user-info'))b.addEventListener('click',abrir);
+    form.onsubmit=async e=>{
+        e.preventDefault();
+        const n=rodada;
+        if(gravando||!original||!vigente(n)||salvar.disabled)return;
+        const dados={};
+        for(const k of chaves)if(campos[k].value!==original[k])dados[k]=campos[k].value.trim();
+        if(campos.cpf.value&&!original.cpfCadastrado){
+            if(!SkullIdentity.validarCPF(campos.cpf.value)){msg.textContent='Confira os dígitos do CPF.';campos.cpf.focus();return}
+            dados.cpf=campos.cpf.value;
+        }
+        if(seguranca.open){
+            if(campos.novaSenha.value!==campos.confirmacao.value){msg.textContent='As senhas não coincidem.';campos.confirmacao.focus();return}
+            dados.novaSenha=campos.novaSenha.value;
+        }
+        gravando=true;salvar.disabled=true;fechar.disabled=true;conteudo.inert=true;msg.textContent='Salvando…';
+        try{
+            const r=await enviar('salvarPerfil',{dados:JSON.stringify(dados),revisao:versao,
+                senhaAtual:dados.cpf||dados.novaSenha?campos.senhaAtual.value:''});
+            if(!vigente(n))return;
+            if(!r.sucesso){msg.textContent=r.mensagem||'Não foi possível salvar.';return}
+            dialog.close();
+            if(r.entrarNovamente){logout();return}
+            currentUserName=r.nome;
+            SkullSession.accept({...SkullSession.current(),nome:r.nome});
+            updateUserInterface();
+            mostrarNotificacao('Perfil atualizado.','sucesso');
+        }catch{if(vigente(n))msg.textContent='Não foi possível confirmar. Reabra o perfil para conferir.'}
+        finally{if(vigente(n)){gravando=false;conteudo.inert=false;fechar.disabled=false;atualizar()}}
+    };
+}
+
 function logout() {
     const email = currentUser || SkullSession.read()?.email;
     if (email) localStorage.setItem('skullstore_logout_event', JSON.stringify({ email, at: Date.now(), nonce: Math.random() }));
@@ -3963,6 +4052,7 @@ function initUINavigation() {
 
     document.getElementById('menu-logout-mobile')?.addEventListener('click', (e) => { e.preventDefault(); logout(); });
     document.getElementById('logout-btn-desktop')?.addEventListener('click', logout);
+    iniciarPerfil();
     
     document.querySelectorAll('.close-modal').forEach(button => {
         button.addEventListener('click', function() {
