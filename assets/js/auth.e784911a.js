@@ -381,6 +381,19 @@ const SkullSession = (() => {
     const KEY = 'skullstore_user_session';
     const PENDING = 'skullstore_pending_by_user';
     let verified = null, generation = 0, flight = null, expiryTimer = null;
+    // Dados privados de curta duração, nunca serializados junto com a sessão.
+    let perfilRecente=null;
+    function guardarPerfil(data){
+        perfilRecente=null;
+        if(!verified||!data?.perfil||!data.revisaoPerfil)return;
+        const {nome,cpfCadastrado,telefone,instagram,facebook}=data.perfil;
+        if(typeof cpfCadastrado!=='boolean'||![nome,telefone,instagram,facebook].every(v=>typeof v==='string'))return;
+        perfilRecente={ate:Date.now()+90000,perfil:{nome,cpfCadastrado,telefone,instagram,facebook},revisao:data.revisaoPerfil};
+    }
+    function lerPerfil(){
+        if(!isVerified()||Date.now()>=perfilRecente?.ate)perfilRecente=null;
+        return perfilRecente&&{sucesso:true,perfil:{...perfilRecente.perfil},revisao:perfilRecente.revisao};
+    }
     const vip = value => value === true || value === 'true';
     function read() {
         try {
@@ -400,7 +413,7 @@ const SkullSession = (() => {
             saved[owner] = payment;
             sessionStorage.setItem(PENDING, JSON.stringify(saved));
         }
-        verified = null; generation++; flight = null;
+        verified = null; generation++; flight = null; perfilRecente=null;
         if (expiryTimer) clearTimeout(expiryTimer);
         expiryTimer = null;
         ['currentUser','currentUserName','isVIP',KEY,'skullstore_api_token','pagamentoAtual','justLoggedIn'].forEach(key => sessionStorage.removeItem(key));
@@ -414,7 +427,9 @@ const SkullSession = (() => {
         const previous = read();
         if (previous && previous.email !== email) clear();
         else if (previous && previous.sessionToken !== data.sessionToken) generation++;
+        const troca=verified?.sessionToken!==data.sessionToken||verified?.email!==email;
         verified = { email, nome: String(data.nome || ''), sessionToken: data.sessionToken, expiresAt, isVIP: vip(data.isVIP) };
+        if(troca||data.perfil)guardarPerfil(data);
         sessionStorage.setItem(KEY, JSON.stringify(verified));
         sessionStorage.setItem('currentUser', email);
         sessionStorage.setItem('currentUserName', verified.nome);
@@ -494,7 +509,7 @@ const SkullSession = (() => {
             try { await request('encerrarSessaoUsuario', { sessionToken: previous.sessionToken, email: previous.email }); } catch (_) {}
         }
     }
-    return { read, accept, clear, validate, end, isVerified, updateVip, vip, request, current: () => isVerified() ? verified : null, generation: () => generation };
+    return { lerPerfil, guardarPerfil, read, accept, clear, validate, end, isVerified, updateVip, vip, request, current: () => isVerified() ? verified : null, generation: () => generation };
 })();
 
 if (typeof module !== 'undefined' && module.exports) {
