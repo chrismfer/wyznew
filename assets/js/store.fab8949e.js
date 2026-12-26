@@ -2954,7 +2954,9 @@ function camposPublicos(lista) {
         const {code, nome, versao, tempo, data, disponibilidade, tipo, categoria, linha, filtro, imagem, imagensAdicionais, descricao} = item;
         if (typeof code !== 'string' || !code || code === '360' || ['VIP','VIP_COM_SOFTWARES'].includes(item.tipo) || item.categoria === 'VIP_COM_SOFTWARES' || publicos.has(code) ||
             typeof nome !== 'string' || !Array.isArray(filtro) || !Array.isArray(imagensAdicionais)) return;
-        publicos.set(code, {code, nome, versao, tempo, ...(disponibilidade ? {data, disponibilidade, tipo, categoria, linha} : {}), filtro, imagem, imagensAdicionais, descricao});
+        const {finalidade,capaCategoria,capaLinha}=item;
+        publicos.set(code, {code, nome, versao, tempo, ...(disponibilidade ? {data, disponibilidade, tipo, categoria, linha} : {}),
+            ...(finalidade!==undefined?{finalidade,capaCategoria,capaLinha}:{}), filtro, imagem, imagensAdicionais, descricao});
     }
     return publicos;
 }
@@ -4771,7 +4773,7 @@ function handleAddToCart(code) {
 // A classificação é uma projeção independente. Nunca altera window.produtos ou currentCatalogHash.
 const classificacaoLoja = { linhas: [], escolhas: [], revisao: '', iniciado: false };
 
-// A classificação publicada orienta a vitrine sem modificar o Filtro comercial.
+// A categoria define a seção. Finalidade também permite usos adicionais por código.
 const publicoCategoria = new Map([
     ['ALPHA','3'], ['BRAVO','1'], ['CHARLIE','2'], ['DELTA','4'],
     ['VIP_COM_SOFTWARES','vip'], ['VIP','elite'], ['ECHO','legado'], ['SOFTWARES','software']
@@ -4798,7 +4800,8 @@ function previasAtuais() {
     return (estado.previas || []).filter(p=>!previaVip(p) || (currentUser && estado.titular===currentUser));
 }
 function receberPrevias(dados,privado,atualizar=false) {
-    if (!Array.isArray(dados) || !dados.every(p=>Array.isArray(p) && p.length===4 &&
+    if (!Array.isArray(dados) || !dados.every(p=>Array.isArray(p) && (p.length===4 ||
+        (p.length===5 && p[4] && ['finalidade','capaCategoria','capaLinha'].every(k=>typeof p[4][k]==='string'&&p[4][k].length<=200))) &&
         p.slice(0,3).every(v=>typeof v==='string' && v.length<=100) && p[0] && p[1] && typeof p[3]==='boolean')) return;
     const estado=classificacaoLoja;
     const lista=privado && currentUser ? dados.slice() :
@@ -4813,12 +4816,35 @@ function receberPrevias(dados,privado,atualizar=false) {
 function familiaOferta(code) {
     return String(code).replace(/__tempo_(?:\d+[dma]|v)$/,'');
 }
+function capaClassificacao(alvo,url,linha=false){
+    const origem=typeof url==='string'&&/^https:\/\/lh3\.googleusercontent\.com\/d\/[\w-]{10,150}$/.test(url)?url:'';
+    const anterior=alvo.querySelector('.capa-classificacao');
+    if(anterior&&anterior.dataset.origem===origem)return;
+    anterior?.remove();
+    if(!origem)return;
+    const img=document.createElement('img');
+    img.className='capa-classificacao';
+    img.dataset.origem=origem;
+    img.alt='';
+    img.decoding='async';
+    img.referrerPolicy='no-referrer';
+    img.onerror=()=>img.remove();
+    img.src=origem+(linha?'=w100':'=w360');
+    alvo.prepend(img);
+}
 function opcoesCatalogo() {
     const estado = classificacaoLoja;
     const porCodigo = new Map(estado.linhas.map(item => [item[0],item]));
     const usos = new Map();
     const ativos = new Set();
     const categorias = new Map(categoriasPorUso);
+    const apresentacoes=new Map(),capasLinha=new Map();
+    function registrar(tipo,cat,linha,dados){
+        const chave=usoCategoria(tipo,cat);
+        if(!dados||!chave)return;
+        if(dados.finalidade||dados.capaCategoria)apresentacoes.set(chave,dados);
+        if(dados.capaLinha)capasLinha.set(JSON.stringify([tipo,cat,linha]),dados.capaLinha);
+    }
     for (const p of window.produtos || []) {
         const id = String(p.code ?? '').trim();
         if (!id || (!currentUser && (id === '360' || ['VIP','VIP_COM_SOFTWARES'].includes(p.tipo))) || !String(p.nome || '').trim()) continue;
@@ -4831,10 +4857,11 @@ function opcoesCatalogo() {
         const publico = usoCategoria(p.tipo || item?.[3],p.categoria || item?.[1]);
         if (publico && !categorias.has(publico)) categorias.set(publico,p.categoria || item?.[1]);
 
-        // PRODUTOS!D (Filtro) existe somente para compatibilidade com ECHO / Legada.
-        const legado = publico === 'legado' && /^legad[ao]s?$/i.test((item?.[2] || '').trim());
+        registrar(p.tipo,p.categoria,p.linha,p);
+        const legado = publico === 'legado' && /^legad[ao]s?(?:\s+skull)?$/i.test((item?.[2] || '').trim());
         const chaves = publico ? [publico] : [];
-        if (legado && Array.isArray(p.filtro)) chaves.push(...p.filtro.map(String));
+        if ((legado || (p.finalidade && p.tipo==='SISTEMAS OPERACIONAIS')) && Array.isArray(p.filtro))
+            chaves.push(...p.filtro.map(String).filter(k=>/^(?:[1-4]|AIO)$/.test(k)&&k!==publico));
         usos.set(id,chaves);
         if (!ofertaFutura(p)) ativos.add(id);
     }
@@ -4844,7 +4871,8 @@ function opcoesCatalogo() {
         return !!lista && (lista.includes(chave) || (/^[1-4]$/.test(chave) && lista.includes('AIO')));
     };
     const previas=previasAtuais();
-    for (const [tipo,cat] of previas) {
+    for (const [tipo,cat,linha,,dados] of previas) {
+        registrar(tipo,cat,linha,dados);
         const chave=usoCategoria(tipo,cat);
         if (!categorias.has(chave)) categorias.set(chave,cat);
     }
@@ -4901,7 +4929,11 @@ function opcoesCatalogo() {
             estado.escolhas = [];
         }
         if (botao.hidden) continue;
-        const titulo = rotulosUso[chave] || categorias.get(chave);
+        const apresentacao=apresentacoes.get(chave);
+        const finalidadeTexto=apresentacao?.finalidade;
+        const titulo = !assinatura && finalidadeTexto &&
+            !['DOMÉSTICO','EMPRESARIAL','ESPECIAL','GAMER','LEGADO','SOFTWARES'].includes(finalidadeTexto)
+            ? finalidadeTexto : rotulosUso[chave] || categorias.get(chave);
         const categoria = categorias.get(chave);
         const legenda = !rotulosUso[chave] || chave === 'software' || assinatura ? '' : categoria;
         const linhasFuturas=previas.filter(p=>usoCategoria(p[0],p[1])===chave && p[2]);
@@ -4930,6 +4962,7 @@ function opcoesCatalogo() {
             }
             botao.replaceChildren(botao.querySelector('i'),texto);
         }
+        capaClassificacao(botao,apresentacao?.capaCategoria);
         if (filterExplanations[chave]) disponiveis.push([titulo,legenda,botao.querySelector('i').className,chave]);
     }
     if (grupo) {
@@ -5001,7 +5034,7 @@ function opcoesCatalogo() {
         usoCategoria(tipo,cat)===finalidade && linha && !opcoes.has(JSON.stringify([tipo,cat,linha]))) : [];
     if (!opcoes.has(estado.escolhas[0])) estado.escolhas = [];
     const selecionada = estado.escolhas[0];
-    const assinatura = JSON.stringify([finalidade,[...opcoes.keys()],pendentes,selecionada]);
+    const assinatura = JSON.stringify([finalidade,[...opcoes.keys()],pendentes,selecionada,[...capasLinha]]);
     if (area.dataset.selecao !== assinatura) {
         const foco = area.contains(document.activeElement) ? document.activeElement.dataset.valor : null;
         area.dataset.selecao = assinatura;
@@ -5018,12 +5051,14 @@ function opcoesCatalogo() {
                 b.dataset.valor=chave;
                 b.setAttribute('aria-pressed',String(selecionada===chave));
             }
+            capaClassificacao(b,capasLinha.get(chave),true);
             itens.push(b);
         }
-        for (const [,,linha] of pendentes) {
+        for (const [,,linha,,dados] of pendentes) {
             const aviso=document.createElement('span');
             aviso.className='linha-futura';
             aviso.textContent=linha+' · Em breve';
+            capaClassificacao(aviso,dados?.capaLinha,true);
             itens.push(aviso);
         }
         area.replaceChildren(...itens);
